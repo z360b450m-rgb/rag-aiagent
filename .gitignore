@@ -1,44 +1,30 @@
-# 密钥文件 —— 绝对不能推
+# 本地配置和密钥
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+*.pem
+*.key
 
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
-.Python
+# Python 环境和缓存
 .venv/
 venv/
-env/
-ENV/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+.coverage
+htmlcov/
 
-# 持久化数据（不应该跟代码走）
-chroma_db/
-checkpoints.sqlite
-checkpoints.sqlite-*
-kb_registry.json
-data/
-
-# HuggingFace 缓存（如果有人不小心配到项目内）
-.cache/
-huggingface_cache/
-
-# IDE
-.vscode/
+# 编辑器、本地日志和运行产物
 .idea/
-*.swp
-.DS_Store
-
-# 日志
+.vscode/
 *.log
 logs/
-
-# 打包产物
-dist/
-build/
-*.egg-info/
-
-# Jupyter
-.ipynb_checkpoints/
+knowledge/temp_data/
+knowledge/processor/import_process/import_temp_dir/
+Thumbs.db
+.DS_Store
