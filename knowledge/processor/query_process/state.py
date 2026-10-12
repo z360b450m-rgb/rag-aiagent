@@ -17,6 +17,8 @@ class QueryGraphState(TypedDict):
     task_id: str # 本次查询任务ID
     message_id: str # 消息ID
     original_query: str # 原始查询
+    route: str # 意图识别路线 chat、rag 或 stats
+    route_reason: str # 路线判断依据
     embedding_chunks: list # 已向量化的切片
     hyde_embedding_chunks: list # 已向量化的假设性问题切片
     rrf_chunks: list # rrf排序后的切片
@@ -39,6 +41,8 @@ DEFAULT_STATE: QueryGraphState = {
     "task_id": "",                  # 任务ID
     "message_id": "",               # 消息ID
     "original_query": "",           # 原始查询
+    "route": "",                    # 意图识别路线
+    "route_reason": "",             # 路线判断依据
     "embedding_chunks": [],         # 已向量化的切片
     "hyde_embedding_chunks": [],    # 已向量化的假设性问题切片
     "rrf_chunks": [],               # rrf排序后的切片
