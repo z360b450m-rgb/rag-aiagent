@@ -120,6 +120,7 @@ class AnswerOutputNode(BaseNode):
             for field, template in [
                 ("source", "[source={}]"), ("chunk_id", "[chunk_id={}]"),
                 ("url", "[url={}]"), ("title", "[title={}]"),
+                ("source_type", "[source_type={}]"), ("entry_id", "[entry_id={}]"),
             ]:
                 field_value = str(doc.get(field, "")).strip()
                 if field_value:
@@ -184,6 +185,14 @@ class AnswerOutputNode(BaseNode):
         session_id = state["session_id"]
         rewritten_query = state.get("rewritten_query", "") or state.get("original_query", "")
         item_names = state.get("item_names") or []
+        #1.获取本轮任务范围&检索到的题目ID
+        #只有唯一题目时保存当前题目，多题结果不能自动选择其中一题
+        context = state.get('task_context') or {}
+        if context.get('target') == 'wrong_entry' and not context.get('current_question'):
+            entries = {row['entry_id'] for row in state.get('reranked_docs', []) if row.get('entry_id')}
+            if len(entries) == 1:
+                context['current_question'] = {'id': entries.pop()}
+                state['task_context'] = context
         try:
             # 1. 写用户问题
             save_chat_message(
@@ -192,6 +201,7 @@ class AnswerOutputNode(BaseNode):
                 text=state["original_query"],
                 rewritten_query=rewritten_query,
                 item_names=item_names,
+                user_id=state.get('user_id') or None,
             )
             # 2. AI回复（假的+真的）
             if state.get("answer"):
@@ -201,6 +211,8 @@ class AnswerOutputNode(BaseNode):
                     text=state["answer"],  # 模型的输出
                     rewritten_query=rewritten_query,
                     item_names=item_names,
+                    user_id=state.get('user_id') or None,
+                    task_context=state.get('task_context') or {},
                 )
         except Exception as e:
             self.logger.warning(f"写入历史记录失败: {e}")

@@ -10,15 +10,27 @@ from knowledge.processor.import_process.nodes.item_name_recognition_node import 
 from knowledge.processor.import_process.nodes.bge_embedding_chunks_node import BgeEmbeddingChunksNode
 from knowledge.processor.import_process.nodes.import_milvus_node import ImportMilvusNode
 from knowledge.processor.import_process.nodes.kg_graph_node import KnowLedgeGraphNode
+from knowledge.processor.import_process.nodes.wrong_entry_node import WrongEntryNode
+from knowledge.processor.import_process.nodes.wrong_entry_clean_node import WrongEntryCleanNode
+from knowledge.processor.import_process.nodes.wrong_entry_split_node import WrongEntrySplitNode
+from knowledge.processor.import_process.exceptions import ValidationError
 from knowledge.processor.import_process.base import setup_logging
 
 def import_router(state:ImportGraphState):
+    if state.get('source_type') == 'wrong_entry':
+        return 'wrong_entry_node'
     if state.get('is_pdf_read_enabled'):
         return 'pdf_to_md_node'
     if state.get('is_md_read_enabled'):
         return 'md_img_node'
-    # 安全降级
-    return END
+    raise ValidationError('没有可执行的导入分支', 'entry_node')
+
+
+def import_finish_router(state: ImportGraphState):
+    # 错题索引完成即结束，教学资料沿用原有图谱流程
+    if state.get('source_type') == 'wrong_entry':
+        return END
+    return 'kg_node'
 
 def create_import_graph() -> StateGraph:
     """
@@ -39,6 +51,9 @@ def create_import_graph() -> StateGraph:
     # 2.2 添加剩下的节点
     nodes = {
         'entry_node':EntryNode(),
+        'wrong_entry_node':WrongEntryNode(),
+        'wrong_entry_clean_node':WrongEntryCleanNode(),
+        'wrong_entry_split_node':WrongEntrySplitNode(),
         'pdf_to_md_node':PdfToMDNode(),
         'md_img_node':MarkDownImageNode(),
         'document_spilt_node':DocumentSplitNode(),
@@ -63,7 +78,7 @@ def create_import_graph() -> StateGraph:
                                          {
                                              "md_img_node": "md_img_node",
                                              "pdf_to_md_node":"pdf_to_md_node",
-                                             END:END
+                                             "wrong_entry_node":"wrong_entry_node"
                                          }
                                          )
     # graph_pineline.add_conditional_edges()
@@ -71,8 +86,13 @@ def create_import_graph() -> StateGraph:
     graph_pineline.add_edge("md_img_node", "document_spilt_node")
     graph_pineline.add_edge("document_spilt_node",'item_name_recognition_node')
     graph_pineline.add_edge("item_name_recognition_node", "bge_embedding_chunks_node")
+    graph_pineline.add_edge("wrong_entry_node", "wrong_entry_clean_node")
+    graph_pineline.add_edge("wrong_entry_clean_node", "wrong_entry_split_node")
+    graph_pineline.add_edge("wrong_entry_split_node", "bge_embedding_chunks_node")
     graph_pineline.add_edge("bge_embedding_chunks_node", "import_milvus_node")
-    graph_pineline.add_edge("import_milvus_node", 'kg_node')
+    graph_pineline.add_conditional_edges(
+        'import_milvus_node', import_finish_router, {'kg_node': 'kg_node', END: END}
+    )
     graph_pineline.add_edge('kg_node', END)
 
     #4.编译(编排)
@@ -80,6 +100,20 @@ def create_import_graph() -> StateGraph:
     return graph_pineline.compile()
 
 kb_import__graph_app = create_import_graph()
+
+
+def run_wrong_entry_graph(user_id: str, entries: list, question_groups=None, task_id: str = '', kb_id: str = ''):
+    """由错题业务后端传入已授权的数据，建立检索索引。"""
+    #1.构建错题分支初始状态
+    state = create_default_state(
+        source_type='wrong_entry', user_id=user_id,
+        entries=entries, question_groups=question_groups if question_groups is not None else [],
+        task_id=task_id,
+        kb_id=kb_id,
+    )
+
+    #2.执行导入图并返回最终state
+    return kb_import__graph_app.invoke(state)
 
 # 测试使用
 def run_import_graph(import_file_path: str, file_dir: str):

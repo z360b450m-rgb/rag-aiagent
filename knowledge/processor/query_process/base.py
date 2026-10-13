@@ -77,11 +77,13 @@ class BaseNode(ABC):
                 add_running_task(task_id, self.name)
                 if is_stream:
                     self._push_progress(task_id)
+                    self._push_summary(state, 'start')
             result = self.process(state)
             self.logger.info(f"--- {self.name} 完成 ---")
             if task_id:
                 add_done_task(task_id, self.name)
                 if is_stream:
+                    self._push_summary(result, 'done')
                     self._push_progress(task_id)
             return result
         except Exception as e:
@@ -99,6 +101,58 @@ class BaseNode(ABC):
             "done_list": get_done_task_list(task_id),
             "running_list": get_running_task_list(task_id),
         })
+
+    def _push_summary(self, state, phase: str):
+        """根据实际执行阶段生成简短说明，不传递模型内部思考或提示词。"""
+        #1.按节点提供固定的用户说明
+        start_messages = {
+            'history_load_node': '正在读取最近对话，理解当前问题的上下文。',
+            'intent_router_node': '正在判断问题需要普通回答、资料检索还是学习统计。',
+            'request_parse_node': '正在结合上下文理解本次请求。',
+            'scope_resolve_node': '正在确认错题本和已入库的检索范围。',
+            'item_name_confirm_node': '正在定位相关学习主题和资料。',
+            'vector_search_node': '正在搜索相关教学资料。',
+            'hyde_search_node': '正在补充检索关键词，寻找相关教学内容。',
+            'knowledge_graph_search_node': '正在查询知识点及其关联关系。',
+            'mcp_search_node': '正在尝试搜索相关网络资料。',
+            'wrong_entry_search_node': '正在检索当前用户的相关错题。',
+            'rerank_node': '正在比较检索内容与问题的相关性。',
+            'llm_node': '正在整理回答，随后逐段输出。',
+            'stats_node': '正在根据筛选条件查询当前账号的真实学习记录。',
+        }
+        message = start_messages.get(self.name, '') if phase == 'start' else ''
+
+        #2.完成后的说明以实际路由和结果为准
+        if phase == 'done':
+            if self.name in ('intent_router_node', 'dispatch_node'):
+                message = {
+                    'chat': '这个问题进入普通对话分支。',
+                    'rag': '这个问题进入学习资料或错题检索分支。',
+                    'stats': '这个问题需要真实学习记录，进入统计查询分支。',
+                    'clarify': '需要补充条件或确认可用范围，请查看回复。',
+                }.get(state.get('route'), '')
+            elif self.name == 'retrieval_router_node':
+                if state.get('answer'):
+                    message = '个人错题检索需要先提供已验证的登录身份。'
+                elif state.get('search_scope') == 'wrong_entry':
+                    message = '已选择个人错题检索，结果仅限当前用户。'
+                else:
+                    message = '已选择教学资料检索。'
+            elif self.name == 'rerank_node':
+                count = len(state.get('reranked_docs') or [])
+                message = f'已选出{count}段相关内容，正在据此组织回答。' if count else (
+                    '没有找到可用的参考内容，回答会说明资料不足之处。'
+                )
+            elif self.name == 'stats_node':
+                message = '已取得MySQL统计结果，正在整理回答。' if state.get('stats_result') else '统计查询需要补充条件或重新登录，请查看回复。'
+        if self.name == 'answer_output_node' and phase == 'start':
+            message = '正在输出已整理的回复。' if state.get('answer') else '正在结合参考内容整理讲解，并逐段输出。'
+
+        #3.独立事件展示，与答案delta分开
+        if message:
+            push_sse_event(state['task_id'], SSEEvent.SUMMARY, {
+                'node': self.name, 'phase': phase, 'text': message,
+            })
 
     @abstractmethod
     def process(self, state: T) -> T:

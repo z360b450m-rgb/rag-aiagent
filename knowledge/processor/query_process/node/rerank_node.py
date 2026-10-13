@@ -86,9 +86,12 @@ class RerankNode(BaseNode):
             if not content:
                 continue
             title = rrf_doc.get('title','').strip()
-            chunk_id = rrf_doc.get('chunk_id','').strip()
+            chunk_id = str(rrf_doc.get('chunk_id', '')).strip()
             #1.4 格式化本地RRF的chunk结构
             format_rrf_doc = self._format_rrf_docs(content=content, title=title, chunk_id=chunk_id, source="local")
+            for field in ('source_type', 'entry_id', 'notebook_id', 'group_id', 'part'):
+                if field in rrf_doc:
+                    format_rrf_doc[field] = rrf_doc[field]
             final_docs.append(format_rrf_doc)
         #2. 获取web远端文档
         # 2. 获取web远程的文档

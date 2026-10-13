@@ -11,7 +11,7 @@ from knowledge.api.query_router import create_app
 from knowledge.core.deps import get_query_service
 from knowledge.processor.query_process import main_graph
 from knowledge.processor.query_process.node import answer_output_node, item_name_confirm_node
-from knowledge.processor.query_process.node import rerank_node
+from knowledge.processor.query_process.node import rerank_node, history_load_node
 from knowledge.services.query_service import QueryService
 from knowledge.utils import mongo_history_util, sse_util, task_util
 
@@ -24,6 +24,15 @@ class QueryIntegrationTests(unittest.TestCase):
         self.addCleanup(get_query_service.cache_clear)
         self.addCleanup(patch.stopall)
         self.history = patch.object(item_name_confirm_node, "get_recent_messages", return_value=[]).start()
+        patch.object(history_load_node, 'get_recent_messages', self.history).start()
+        # 这些用例验证资料检索分支，意图识别独立使用替身
+        def classify(state):
+            state['request_plan'] = {'action': 'search', 'target': 'document', 'notebook_name': '',
+                'query': state['original_query'], 'is_followup': False, 'needs_clarification': False, 'clarification': ''}
+            state['route'] = 'rag'
+            state['route_reason'] = '查询资料'
+            return state
+        patch.object(main_graph.RequestParseNode, 'process', side_effect=classify).start()
         self.save = patch.object(answer_output_node, "save_chat_message", return_value="message-id").start()
         self.extract = patch.object(
             item_name_confirm_node.ItemNameExtractor, "extract_item_name",
@@ -72,7 +81,7 @@ class QueryIntegrationTests(unittest.TestCase):
         self.assertEqual(self.save.call_count, 2)
 
     def test_non_stream_query_runs_parallel_graph_and_saves_history(self):
-        response = self.client.post("/query", json={"query": "如何测量电阻？", "session_id": "session-1"})
+        response = self.client.post("/query", json={"query": "如何测量电阻？", "session_id": "session-1", "is_stream": False})
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["answer"], "先选择电阻档。")
         self.assertEqual(response.json()["session_id"], "session-1")
@@ -90,6 +99,8 @@ class QueryIntegrationTests(unittest.TestCase):
         self.assertEqual(stream.status_code, 200)
         self.assertIn("event: ready", stream.text)
         self.assertIn("event: progress", stream.text)
+        self.assertIn('event: summary', stream.text)
+        self.assertIn('这个问题进入学习资料或错题检索分支', stream.text)
         self.assertIn("查询知识图谱", stream.text)
         deltas = []
         final = None
@@ -105,9 +116,18 @@ class QueryIntegrationTests(unittest.TestCase):
         self.assertIsNone(sse_util.get_sse_queue(task_id))
         self.assertEqual(task_util.get_task_status(task_id), "completed")
 
+    def test_stream_is_enabled_when_request_omits_flag(self):
+        response = self.client.post('/query', json={'query': '查询学习资料'})
+        self.assertEqual(response.status_code, 200, response.text)
+        task_id = response.json()['task_id']
+        stream = self.client.get(f'/stream/{task_id}')
+        self.assertIn('event: summary', stream.text)
+        self.assertIn('event: delta', stream.text)
+        self.assertIn('event: final', stream.text)
+
     def test_existing_answer_skips_search_and_llm(self):
         self.extract.return_value = {"item_names": [], "rewritten_query": "它是什么？"}
-        response = self.client.post("/query", json={"query": "它是什么？"})
+        response = self.client.post("/query", json={"query": "它是什么？", "is_stream": False})
         self.assertEqual(response.status_code, 200, response.text)
         self.assertIn("无法识别", response.json()["answer"])
         self.llm.invoke.assert_not_called()
@@ -116,7 +136,7 @@ class QueryIntegrationTests(unittest.TestCase):
 
     def test_non_stream_failure_returns_http_error(self):
         self.extract.side_effect = RuntimeError("model unavailable")
-        response = self.client.post("/query", json={"query": "测试失败"})
+        response = self.client.post("/query", json={"query": "测试失败", "is_stream": False})
         self.assertEqual(response.status_code, 500)
         self.assertIn("model unavailable", response.json()["detail"])
 
@@ -146,14 +166,14 @@ class QueryIntegrationTests(unittest.TestCase):
 
     def test_history_is_used_for_product_and_answer_prompts(self):
         self.history.return_value = [{"_id": "history-id", "role": "user", "text": "我使用RS-12", "item_names": ["RS-12"]}]
-        response = self.client.post("/query", json={"query": "它怎么测电阻？", "session_id": "session-3"})
+        response = self.client.post("/query", json={"query": "它怎么测电阻？", "session_id": "session-3", "is_stream": False})
         self.assertEqual(response.status_code, 200, response.text)
         self.assertIn("我使用RS-12", self.extract.call_args.args[1])
         self.assertIn("用户: 我使用RS-12", self.llm.invoke.call_args.args[0])
 
     def test_missing_history_database_does_not_prevent_query(self):
         self.history.side_effect = ValueError("MongoDB not configured")
-        response = self.client.post("/query", json={"query": "如何测电阻？"})
+        response = self.client.post("/query", json={"query": "如何测电阻？", "is_stream": False})
         self.assertEqual(response.status_code, 200, response.text)
 
     def test_history_api_serialization_and_limit_validation(self):
@@ -183,7 +203,7 @@ class QueryIntegrationTests(unittest.TestCase):
         with patch.object(mongo_history_util, "get_history_mongo_tool", return_value=SimpleNamespace(chat_message=collection)):
             result = mongo_history_util.get_recent_messages("session-1", limit=3)
         self.assertEqual([record["ts"] for record in result], [12, 13, 14])
-        collection.find.assert_called_once_with({"session_id": "session-1"})
+        collection.find.assert_called_once_with({"session_id": "session-1", "user_id": {'$exists': False}})
 
     def test_history_format_does_not_make_context_budget_negative(self):
         node = answer_output_node.AnswerOutputNode()

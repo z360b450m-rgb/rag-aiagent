@@ -1,5 +1,7 @@
 
 import os
+import hashlib
+from uuid import UUID
 import logging
 from typing import List, Dict, Any
 from datetime import datetime
@@ -39,13 +41,37 @@ class HistoryMongoTool:
 
 
 
-def clear_history( session_id: str) -> int:
+def claim_legacy_notes_history(mongo_tool, session_id: str, user_id: str = None):
+    #1.只迁移业务后端生成的当前账号会话，不能认领任意匿名会话。
+    if not user_id:
+        return
+    owner = hashlib.sha256(user_id.encode('utf-8')).hexdigest()
+    prefix = f'notes-{owner}-'
+    if not session_id.startswith(prefix):
+        return
+    session_uuid = session_id[len(prefix):]
+    try:
+        if str(UUID(session_uuid)) != session_uuid:
+            return
+    except ValueError:
+        return
+    #2.保留原消息和时间，只补充已验证的用户身份；已有归属的消息不变。
+    mongo_tool.chat_message.update_many(
+        {'session_id': session_id, 'user_id': {'$exists': False}},
+        {'$set': {'user_id': user_id}},
+    )
+
+
+def clear_history( session_id: str, user_id: str = None) -> int:
     """
     6. 清空指定会话的历史记录
     """
     mongo_tool = get_history_mongo_tool()
     try:
-        result = mongo_tool.chat_message.delete_many({"session_id": session_id})
+        claim_legacy_notes_history(mongo_tool, session_id, user_id)
+        query = {"session_id": session_id}
+        query['user_id'] = user_id if user_id else {'$exists': False}
+        result = mongo_tool.chat_message.delete_many(query)
         logging.info(f"Deleted {result.deleted_count} messages for session {session_id}")
         return result.deleted_count
     except Exception as e:
@@ -53,7 +79,7 @@ def clear_history( session_id: str) -> int:
         raise
 
 def save_chat_message( session_id: str, role: str, text: str, rewritten_query: str = "",
-                       item_names: List[str] = None , message_id:str=None) -> str:
+                       item_names: List[str] = None , message_id:str=None, user_id: str = None, task_context: dict = None) -> str:
     """
     写入一条会话记录
     :param message_id: 主键
@@ -76,11 +102,16 @@ def save_chat_message( session_id: str, role: str, text: str, rewritten_query: s
         "item_names": item_names,
         "ts": ts
     }
+    if user_id:
+        document['user_id'] = user_id
+    if task_context is not None:
+        document['task_context'] = task_context
 
     mongo_tool = get_history_mongo_tool()
     if message_id:
         result = mongo_tool.chat_message.update_one(
-            {"_id": ObjectId(message_id)},
+            {"_id": ObjectId(message_id), "session_id": session_id,
+             "user_id": user_id if user_id else {'$exists': False}},
             {"$set": document}
         )
         return message_id
@@ -112,7 +143,7 @@ def update_message_item_names( ids: List[str], item_names: List[str]) -> int:
         logging.error(f"Error updating history item_names: {e}")
         return 0
 
-def get_recent_messages( session_id: str, limit: int = 10) -> List[Dict[str, Any]]:
+def get_recent_messages( session_id: str, limit: int = 10, user_id: str = None) -> List[Dict[str, Any]]:
     """
      查询最近 N 条对话记录 (返回原始字典格式)
     逻辑：
@@ -125,7 +156,9 @@ def get_recent_messages( session_id: str, limit: int = 10) -> List[Dict[str, Any
     mongo_tool = get_history_mongo_tool()
     if limit < 1:
         raise ValueError("limit 必须大于零")
+    claim_legacy_notes_history(mongo_tool, session_id, user_id)
     query = {"session_id": session_id}
+    query['user_id'] = user_id if user_id else {'$exists': False}
     # 先取最新 N 条，再反转为对话顺序。
     # 按时间倒序查最近 limit 条
     cursor = mongo_tool.chat_message.find(query).sort("ts", DESCENDING).limit(limit)

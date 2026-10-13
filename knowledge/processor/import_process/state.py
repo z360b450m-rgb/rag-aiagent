@@ -31,6 +31,13 @@ class ImportGraphState(TypedDict, total=False):
     # 任务 ID，用于任务追踪(web交互的时候用到，实时看到节点的处理日志)
     task_id: str  # 任务 ID，用于任务追踪(web交互的时候用到,实时看到节点的处理日志)
 
+    source_type: str  # document：教学资料；wrong_entry：个人错题
+    user_id: str  # 由业务后端传入的当前用户 ID
+    kb_id: str  # 手动入库的目标知识库
+    entries: List[Dict[str, Any]]  # MySQL 错题接口返回的结构化数据
+    question_groups: List[Dict[str, Any]]  # 题组及公共材料
+    cleaned_entries: List[Dict[str, Any]]  # 清洗后的检索副本
+
     # ==================== 控制标志 ====================
 
     is_md_read_enabled: bool  # 是否启用 MD 读取
@@ -66,6 +73,13 @@ class ImportGraphState(TypedDict, total=False):
 GRAPH_DEFAULT_STATE: ImportGraphState = {
 
     "task_id": "",
+
+    "source_type": "document",
+    "user_id": "",
+    "kb_id": "",
+    "entries": [],
+    "question_groups": [],
+    "cleaned_entries": [],
 
     "is_pdf_read_enabled": False,
 

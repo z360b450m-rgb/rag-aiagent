@@ -15,6 +15,7 @@ from knowledge.processor.import_process.base import BaseNode,setup_logging
 from knowledge.processor.import_process.state import ImportGraphState
 from knowledge.processor.import_process.exceptions import FileProcessingError,ValidationError,ImageProcessingError
 from knowledge.processor.import_process.config import get_config
+from knowledge.prompts.upload.import_prompt import IMAGE_SUMMARY_PROMPT_TEMPLATE
 
 class MarkDownImageNode(BaseNode):
     """
@@ -427,12 +428,9 @@ class MarkDownImageNode(BaseNode):
                         "content": [
                             {
                                 "type": "text",
-                                "text": f"""任务：为Markdown文档中的图片生成一个简短的中文标题。
-                                               背景信息：
-                                                   1. 所属文档标题："{document_title}"
-                                                   2. 图片上下文：{final_context}
-                                                   请结合图片视觉内容和上述上下文信息，用中文简要总结这张图片的内容，
-                                                   生成一个精准的中文标题（不要包含"图片"二字）。""",
+                                "text": IMAGE_SUMMARY_PROMPT_TEMPLATE.format(
+                                    document_title=document_title, context=final_context
+                                ),
                             },
                             {
                                 "type": "image_url",

@@ -583,6 +583,10 @@
               <details class="progress" open>
                 <summary>阶段进度（等待中）</summary>
                 <ul></ul>
+                <div class="processing-summary" hidden>
+                  <strong>处理说明</strong>
+                  <ul class="summary-list"></ul>
+                </div>
               </details>
             </div>
             <div class="meta">${nowTime()}</div>
@@ -625,6 +629,20 @@
           ul.insertAdjacentHTML('beforeend', `<li>${escapeHtml(line)}</li>`);
         }
       }
+    }
+
+    function renderProcessingSummary(botMsgEl, text){
+      // 独立展示处理说明，使用textContent避免将事件内容解释为HTML
+      if(typeof text !== 'string' || !text.trim()) return;
+      const panel = botMsgEl.querySelector('.processing-summary');
+      if(!panel) return;
+      const list = panel.querySelector('.summary-list');
+      if(list.lastElementChild && list.lastElementChild.textContent === text) return;
+      const item = document.createElement('li');
+      item.textContent = text;
+      list.appendChild(item);
+      panel.hidden = false;
+      scrollToBottom();
     }
 
     function finalizeBotAnswer(botMsgEl, answer, error, imageUrls){
@@ -777,6 +795,13 @@
               // 防止后端未发送 final 导致按钮一直禁用
               sendBtn.disabled = false;
             }
+          }catch(_){}
+        });
+
+        es.addEventListener('summary', (e) => {
+          try{
+            const d = JSON.parse(e.data || '{}');
+            renderProcessingSummary(botMsgEl, d.text);
           }catch(_){}
         });
 

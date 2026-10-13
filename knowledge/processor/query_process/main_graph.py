@@ -15,13 +15,22 @@ from knowledge.processor.query_process.node.mcp_search_node import McpSearchNode
 from knowledge.processor.query_process.node.kg_search_node import KnowledgeGraphSearchNode
 from knowledge.processor.query_process.node.rrf_node import RrfNode
 from knowledge.processor.query_process.node.rerank_node import RerankNode
+from knowledge.processor.query_process.node.history_load_node import HistoryLoadNode
+from knowledge.processor.query_process.node.request_parse_node import RequestParseNode
+from knowledge.processor.query_process.node.scope_resolve_node import ScopeResolveNode
+from knowledge.processor.query_process.node.dispatch_node import DispatchNode
+from knowledge.processor.query_process.node.chat_node import ChatNode
+from knowledge.processor.query_process.node.llm_node import LLMNode
+from knowledge.processor.query_process.node.stats_node import StatsNode
+from knowledge.processor.query_process.node.retrieval_router_node import RetrievalRouterNode
+from knowledge.processor.query_process.node.wrong_entry_search_node import WrongEntrySearchNode
 
 # 加载环境变量
 load_project_env()
 
 
 def route_after_item_confirm(state: QueryGraphState) -> bool:
-    """商品名称确认后的路由逻辑。
+    """学习主题确认后的路由逻辑。
 
     根据是否已有答案决定是否跳过搜索直接输出。
 
@@ -44,94 +53,99 @@ def _search_updates(node, *fields):
     return run
 
 
+def route_after_dispatch(state: QueryGraphState) -> str:
+    """采用已校验的统一分流结果。"""
+    #1.获取统一分流结果
+    route = state.get('route')
+    #2.校验允许的业务路径
+    if route not in ('chat', 'rag', 'stats', 'clarify'):
+        raise ValueError('统一分流没有返回有效路线')
+    #3.返回下一个业务分支
+    return route
+
+
+def route_after_retrieval(state: QueryGraphState) -> str:
+    """个人错题和教学资料分别检索；已有提示直接输出。"""
+    #1.已有澄清或范围提示时，进入统一输出
+    if state.get('answer'):
+        return 'answer_output'
+    #2.使用已确认的范围进入错题检索
+    if state.get('search_scope') == 'wrong_entry':
+        return 'wrong_entry_search'
+    #3.资料检索先确认学习主题
+    return 'item_name_confirm'
+
+
 def create_query_graph() -> CompiledStateGraph:
-    """创建查询流程图。
+    """读取历史与任务范围→请求解析→范围校验→统一分流→业务节点→统一输出。
 
-    Returns:
-        编译后的 StateGraph 实例。
-
-    流程结构::
-
-        item_name_confirm
-              │
-              ├── (有答案) ────────────────────────────> answer_output
-              │                                              │
-              └── (无答案) ──> multi_search ─────┬──────────>│
-                                   │             │           │
-                         ┌─────────┼─────────────┼───────┐   │
-                         │         │             │       │   │
-                         v         v             v       v   │
-                   embedding  hyde_embedding  query_kg  web  │
-                         │         │             │       │   │
-                         └─────────┴─────────────┴───────┘   │
-                                       │                     │
-                                       v                     │
-                                     join                    │
-                                       │                     │
-                                       v                     │
-                                      rrf                    │
-                                       │                     │
-                                       v                     │
-                                    rerank                   │
-                                       │                     │
-                                       v                     │
-                               answer_output <───────────────┘
-                                       │
-                                       v
-                                      END
+    RAG资料线：主题确认→四路并行搜索→RRF→精排。
+    RAG错题线：用户隔离的错题搜索→RRF→精排。
     """
+    #1.定义LangGraph工作流
+    workflow = StateGraph(QueryGraphState)
 
-    # 1. 定义LangGraph工作流
-    workflow = StateGraph(QueryGraphState) # type:ignore
-
-    # 2. 实例化节点
+    #2.实例化节点，沿用现有节点名称和结果字段
     nodes = {
-        "item_name_confirm": ItemNameConfirmNode(),
-        # 虚拟节点
-        "multi_search": lambda state: {},
-        "search_embedding": _search_updates(VectorSearchNode(), "embedding_chunks"),
-        "search_embedding_hyde": _search_updates(HyDeSearchNode(), "hyde_embedding_chunks"),
-        "query_kg": _search_updates(KnowledgeGraphSearchNode(), "kg_chunks", "kg_triples"),
-        "web_search_mcp": _search_updates(McpSearchNode(), "web_search_docs"),
-        # 多路搜索汇合（虚节点）
-        "join": lambda state: {},
-        "rrf": RrfNode(),
-        "rerank": RerankNode(),
-        "answer_output": AnswerOutputNode(),
+        'history_load': HistoryLoadNode(),
+        'request_parse': RequestParseNode(),
+        'scope_resolve': ScopeResolveNode(),
+        'dispatch': DispatchNode(),
+        'chat': ChatNode(),
+        'llm': LLMNode(),
+        'stats': StatsNode(),
+        'retrieval_router': RetrievalRouterNode(),
+        'wrong_entry_search': WrongEntrySearchNode(),
+        'item_name_confirm': ItemNameConfirmNode(),
+        'multi_search': lambda state: {},
+        'search_embedding': _search_updates(VectorSearchNode(), 'embedding_chunks'),
+        'search_embedding_hyde': _search_updates(HyDeSearchNode(), 'hyde_embedding_chunks'),
+        'query_kg': _search_updates(KnowledgeGraphSearchNode(), 'kg_chunks', 'kg_triples'),
+        'web_search_mcp': _search_updates(McpSearchNode(), 'web_search_docs'),
+        'join': lambda state: {},
+        'rrf': RrfNode(),
+        'rerank': RerankNode(),
+        'answer_output': AnswerOutputNode(),
     }
-
-    # 3. 添加节点
     for name, node in nodes.items():
-        workflow.add_node(name, node)  # type:ignore
+        workflow.add_node(name, node)
 
-    # 4. 设置入口点
-    workflow.set_entry_point("item_name_confirm")
+    #3.统一读取上下文后进行意图分流
+    workflow.set_entry_point('history_load')
+    workflow.add_edge('history_load', 'request_parse')
+    workflow.add_edge('request_parse', 'scope_resolve')
+    workflow.add_edge('scope_resolve', 'dispatch')
+    workflow.add_conditional_edges('dispatch', route_after_dispatch, {
+        'chat': 'chat', 'rag': 'retrieval_router', 'stats': 'stats', 'clarify': 'answer_output',
+    })
+    workflow.add_edge('chat', 'llm')
+    workflow.add_edge('llm', 'answer_output')
+    workflow.add_conditional_edges('stats', route_after_item_confirm, {
+        True: 'answer_output', False: 'llm',
+    })
 
-    # 5. 添加条件边：商品名称确认后根据是否有答案路由
-    workflow.add_conditional_edges(
-        "item_name_confirm",
-        route_after_item_confirm,
-        {
-            False: "multi_search",
-            True: "answer_output"
-        }
-    )
+    #4.RAG分流：教学资料和个人错题使用不同检索入口
+    workflow.add_conditional_edges('retrieval_router', route_after_retrieval, {
+        'answer_output': 'answer_output',
+        'wrong_entry_search': 'wrong_entry_search',
+        'item_name_confirm': 'item_name_confirm',
+    })
+    workflow.add_conditional_edges('item_name_confirm', route_after_item_confirm, {
+        False: 'multi_search', True: 'answer_output',
+    })
+    workflow.add_edge('wrong_entry_search', 'rrf')
 
-    # 6. 多路搜索分发（并行执行）
-    search_nodes = ["search_embedding", "search_embedding_hyde", "query_kg", "web_search_mcp"]
+    #5.资料四路搜索并行执行，只提交各自的检索结果
+    search_nodes = ['search_embedding', 'search_embedding_hyde', 'query_kg', 'web_search_mcp']
     for name in search_nodes:
-        workflow.add_edge("multi_search", name)
+        workflow.add_edge('multi_search', name)
+    workflow.add_edge(search_nodes, 'join')
 
-    # 7. 多路搜索汇合
-    workflow.add_edge(search_nodes, "join")
-
-    # 8. 顺序边
-    workflow.add_edge("join", "rrf")
-    workflow.add_edge("rrf", "rerank")
-    workflow.add_edge("rerank", "answer_output")
-    workflow.add_edge("answer_output", END)
-
-    # 9. 返回可运行的状态
+    #6.融合和精排后统一生成答案、保存历史并结束响应
+    workflow.add_edge('join', 'rrf')
+    workflow.add_edge('rrf', 'rerank')
+    workflow.add_edge('rerank', 'answer_output')
+    workflow.add_edge('answer_output', END)
     return workflow.compile()
 
 
@@ -153,7 +167,10 @@ def test_run_query(
         query: str,
         session_id: str = "",
         item_names: list = None,
-        is_stream: bool = False
+        is_stream: bool = False,
+        user_id: str = '',
+        current_question=None,
+        search_scope: str = '',
 ) -> dict:
     """便捷函数：运行查询流程。
 
@@ -174,6 +191,9 @@ def test_run_query(
         original_query=query,
         item_names=item_names or [],
         is_stream=is_stream,
+        user_id=user_id,
+        current_question=current_question,
+        search_scope=search_scope,
     )
 
     return query_app.invoke(initial_state)

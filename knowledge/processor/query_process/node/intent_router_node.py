@@ -35,6 +35,7 @@ class IntentRouterNode(BaseNode):
             "query": valid_query,
             "current_question": state.get("current_question"),
             "history": history[-self.history_limit:],
+            "selected_knowledge_bases": state.get('kb_ids', []),
         }
         human_prompt = INTENT_ROUTER_USER_TEMPLATE.format(
             context_json=json.dumps(context, ensure_ascii=False, default=str),

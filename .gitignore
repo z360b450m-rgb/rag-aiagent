@@ -24,6 +24,7 @@ htmlcov/
 .vscode/
 *.log
 logs/
+.dev-services/
 knowledge/temp_data/
 knowledge/processor/import_process/import_temp_dir/
 Thumbs.db

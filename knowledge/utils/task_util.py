@@ -17,6 +17,9 @@ TASK_STATUS_FAILED = "failed"  # 任务失败
 _NODE_NAME_TO_CN: Dict[str, str] = {
     "upload_file": "上传文件",
     "entry": "检查文件",
+    "wrong_entry_node": "校验错题数据",
+    "wrong_entry_clean_node": "清洗错题文本",
+    "wrong_entry_split_node": "组装错题切片",
     "pdf_to_md_node": "PDF转Markdown",
     "md_img_node": "Markdown图片处理",
     "document_split_node": "文档切分",
@@ -27,6 +30,13 @@ _NODE_NAME_TO_CN: Dict[str, str] = {
     "__end__": "处理完成",
 
     # --- Query 流程节点（kb/query_process/main_graph.py）---
+    "history_load_node": "读取对话历史",
+    "intent_router_node": "识别学习意图",
+    "retrieval_router_node": "选择资料或错题检索",
+    "wrong_entry_search_node": "搜索个人错题",
+    "chat_node": "构建普通对话提示词",
+    "llm_node": "语言模型生成",
+    "stats_node": "学习统计查询",
     "item_name_confirm_node": "确认问题产品",
     "answer_output_node": "生成答案",
     "rerank_node": "重排序",

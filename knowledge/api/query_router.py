@@ -2,7 +2,7 @@
 
 import os
 import uvicorn
-from fastapi import FastAPI, BackgroundTasks, HTTPException, Request, Depends, Query
+from fastapi import FastAPI, BackgroundTasks, HTTPException, Request, Depends, Query, Header
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,6 +17,8 @@ from knowledge.processor.query_process.base import setup_logging
 
 def create_app() -> FastAPI:
     app = FastAPI(title="Query Service", description="知识库查询服务")
+    from knowledge.api.notebook_index_router import router as notebook_index_router
+    app.include_router(notebook_index_router)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"], allow_credentials=True,
@@ -27,6 +29,14 @@ def create_app() -> FastAPI:
         app.mount("/front", StaticFiles(directory=front_page_dir))
     register_routes(app)
     return app
+
+
+def history_owner(authorization: str) -> str:
+    #1.登录身份用于所有对话，与是否选择知识库无关。
+    if authorization:
+        from knowledge.api.notebook_index_router import verified_owner
+        return verified_owner(authorization)
+    return ''
 
 
 def register_routes(app: FastAPI):
@@ -40,20 +50,32 @@ def register_routes(app: FastAPI):
         request: QueryRequest,
         background_tasks: BackgroundTasks,
         service: QueryService = Depends(get_query_service),
+        authorization: str = Header(default=''),
     ):
+        #2.先统一历史身份，再单独设置知识库检索范围。
+        owner = history_owner(authorization)
+        context = {'user_id': owner}
+        if request.kb_ids:
+            if not owner:
+                raise HTTPException(status_code=401, detail='请先登录')
+            context['search_scope'] = 'wrong_entry'
+            context['kb_ids'] = [str(value) for value in request.kb_ids]
         session_id = request.session_id or service.generate_session_id()
         task_id = service.generate_task_id()
         service.submit_query(task_id, request.is_stream)
 
         if request.is_stream:
             background_tasks.add_task(
-                service.run_query_graph, task_id, session_id, request.query, True
+                service.run_query_graph, task_id, session_id, request.query, True,
+                stats_access_token=authorization,
+                **context,
             )
             return StreamSubmitResponse(
                 message="Query submitted", session_id=session_id, task_id=task_id
             )
 
-        service.run_query_graph(task_id, session_id, request.query, False)
+        service.run_query_graph(task_id, session_id, request.query, False,
+                                stats_access_token=authorization, **context)
         error = service.get_error(task_id)
         if error:
             raise HTTPException(status_code=500, detail=error)
@@ -70,9 +92,11 @@ def register_routes(app: FastAPI):
     def get_history(
         session_id: str, limit: int = Query(50, ge=1, le=200),
         service: QueryService = Depends(get_query_service),
+        authorization: str = Header(default=''),
     ):
+        owner = history_owner(authorization)
         try:
-            items = service.get_history(session_id, limit)
+            items = service.get_history(session_id, limit, user_id=owner)
             return {"session_id": session_id, "items": items}
         except Exception as e:
             raise HTTPException(status_code=500, detail=f"history error: {e}")
@@ -81,9 +105,11 @@ def register_routes(app: FastAPI):
     def clear_chat_history(
         session_id: str,
         service: QueryService = Depends(get_query_service),
+        authorization: str = Header(default=''),
     ):
+        owner = history_owner(authorization)
         try:
-            count = service.clear_history(session_id)
+            count = service.clear_history(session_id, user_id=owner)
             return {"message": "History cleared", "deleted_count": count}
         except Exception as e:
             raise HTTPException(status_code=500, detail=f"history error: {e}")

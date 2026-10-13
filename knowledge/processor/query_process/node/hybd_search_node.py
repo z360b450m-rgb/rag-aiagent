@@ -11,7 +11,7 @@ from knowledge.processor.query_process.base import BaseNode
 from knowledge.processor.query_process.exceptions import StateFieldError
 
 from knowledge.utils.llm_client_util import get_llm_client
-from knowledge.prompts.query.query_prompt import USER_HYDE_PROMPT_TEMPLATE
+from knowledge.prompts.query.query_prompt import USER_HYDE_PROMPT_TEMPLATE, HYDE_SYSTEM_PROMPT
 from knowledge.utils.milvus_util import get_milvus_client, create_hybrid_search_requests, execute_hybrid_search_query
 from knowledge.utils.bge_m3_embedding_util import generate_hybrid_embeddings, get_bge_m3_embedding_model
 
@@ -96,7 +96,7 @@ class HyDeSearchNode(BaseNode):
 
         #3.获取系统提示词以及用户提示词
         user_prompt = USER_HYDE_PROMPT_TEMPLATE.format(item_hint=validate_item_names, rewritten_query=validated_query)
-        system_prompt = f"您是一位{validate_item_names}的技术文档领域的专家，主要擅长编写技术文档、操作手册、文档规格说明"
+        system_prompt = HYDE_SYSTEM_PROMPT
         try:
             #4.获取AIMessage
             llm_response = llm_client.invoke([

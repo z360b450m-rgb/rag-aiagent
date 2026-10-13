@@ -114,6 +114,9 @@ class QueryConfig:
     chunks_collection: str = field(
         default_factory=lambda: os.getenv("CHUNKS_COLLECTION", "")
     )
+    wrong_entries_collection: str = field(
+        default_factory=lambda: os.getenv("WRONG_ENTRIES_COLLECTION", "wrong_entry_chunks")
+    )
     item_name_collection: str = field(
         default_factory=lambda: os.getenv("ITEM_NAME_COLLECTION", "")
     )

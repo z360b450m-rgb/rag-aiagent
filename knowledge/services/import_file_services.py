@@ -1,7 +1,7 @@
 from knowledge.core.env import load_project_env
 
 from knowledge.processor.import_process.main_graph import kb_import__graph_app
-from knowledge.processor.import_process.state import ImportGraphState
+from knowledge.processor.import_process.state import ImportGraphState, create_default_state
 
 load_project_env()
 
@@ -122,11 +122,10 @@ class ImportFileService:
         #1.标记任务开始处理
         self._task_service.update_task_status(task_id,"processing")
         #2.构建LangGraph 初始状态
-        global_graph_init_status: ImportGraphState = {
-            "task_id": task_id,
-            "file_dir": file_dir,
-            "import_file_path": import_file_path
-        }
+        global_graph_init_status = create_default_state(
+            task_id=task_id, source_type='document',
+            file_dir=file_dir, import_file_path=import_file_path,
+        )
         try:
             #3. 流式执行整个导入流水线
             for event in kb_import__graph_app.stream(global_graph_init_status):
@@ -138,3 +137,21 @@ class ImportFileService:
         except Exception as e:
             self._task_service.update_task_status(task_id, "failed")
             print(f"[{task_id}] Error: {e}")
+
+    def run_wrong_entry_graph(self, task_id: str, user_id: str, entries: list, question_groups=None):
+        """运行错题索引任务，数据由已校验登录身份的业务后端提供。"""
+        #1.标记任务开始并构建错题state
+        self._task_service.update_task_status(task_id, 'processing')
+        state = create_default_state(
+            task_id=task_id, source_type='wrong_entry', user_id=user_id,
+            entries=entries, question_groups=question_groups if question_groups is not None else [],
+        )
+
+        #2.执行错题分支并更新任务状态
+        try:
+            result = kb_import__graph_app.invoke(state)
+            self._task_service.update_task_status(task_id, 'completed')
+            return result
+        except Exception:
+            self._task_service.update_task_status(task_id, 'failed')
+            raise

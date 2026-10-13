@@ -26,14 +26,24 @@ class EntryNode(BaseNode):
 
         """
 
-        #1.获取导入的文件路径以及文件所在的目录
+        #1.判断数据来源，错题数据交给错题入口校验
+        source_type = state.get('source_type', 'document')
+        if source_type not in ('document', 'wrong_entry'):
+            raise ValidationError('source_type只支持document或者wrong_entry', self.name)
+        state['source_type'] = source_type
+        state['is_pdf_read_enabled'] = False
+        state['is_md_read_enabled'] = False
+        if source_type == 'wrong_entry':
+            return state
+
+        #2.获取导入的文件路径以及文件所在的目录
         self.log_step("Step1","[获取文件路径]")
         file_dir = state.get('file_dir')
         import_file_path = state.get('import_file_path')
 
         #2.简单校验一下文件路径以及所在目录
         self.log_step("Step2", "[检测文件路径]")
-        if not file_dir and not import_file_path:
+        if not import_file_path:
             raise ValidationError('文件目录或者文件不存在',self.name)
 
         #3.使用标准的Path对象操作文件逻辑

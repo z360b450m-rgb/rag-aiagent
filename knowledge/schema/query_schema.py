@@ -1,13 +1,15 @@
 """查询相关 Schema 定义"""
 
 from typing import Optional, List
+from uuid import UUID
 from pydantic import BaseModel, Field
 
 
 class QueryRequest(BaseModel):
     query: str = Field(..., description="查询内容")
     session_id: Optional[str] = Field(None, description="会话ID，不传则自动生成")
-    is_stream: bool = Field(False, description="是否流式返回")
+    is_stream: bool = Field(True, description="是否流式返回，默认开启并展示处理说明")
+    kb_ids: List[UUID] = Field(default_factory=list, max_length=20, description='选中的知识库')
 
 
 class QueryResponse(BaseModel):

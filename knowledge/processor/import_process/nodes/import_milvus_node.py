@@ -1,4 +1,5 @@
 import logging
+import json
 
 import torch.onnx.symbolic_opset9
 
@@ -11,7 +12,7 @@ from pymilvus import DataType, MilvusClient
 from pymilvus.orm.schema import CollectionSchema
 from knowledge.processor.import_process.base import BaseNode, setup_logging, T
 from knowledge.processor.import_process.state import ImportGraphState
-from knowledge.processor.import_process.exceptions import ValidationError, EmbeddingError
+from knowledge.processor.import_process.exceptions import ValidationError, EmbeddingError, MilvusError
 from knowledge.processor.import_process.config import get_config
 from knowledge.utils.milvus_util import get_milvus_client
 
@@ -152,6 +153,11 @@ class _MilvusInserter:
         inserted_count = inserted_result.get('insert_count')
 
         ids = inserted_result.get('ids')
+        # Milvus真实客户端返回的主键可能是protobuf容器，先转成普通列表。
+        if ids is not None and not isinstance(ids, (str, bytes)):
+            ids = list(ids)
+        if not isinstance(ids, list) or len(ids) != len(chunks) or inserted_count != len(chunks):
+            raise MilvusError('Milvus未完整写入切片，保留旧版本等待重试', 'import_milvus_node')
 
         # 2. 回填id
         self._fill_chunk_ids(chunks,ids)
@@ -181,10 +187,16 @@ class ImportMilvusNode(BaseNode):
         #3,判断milvus客户端
         # 3. 判断milvus客户端
         if milvus_client is None:
+            if state.get('source_type') == 'wrong_entry':
+                raise MilvusError('Milvus服务不可用，错题索引未完成', self.name)
             return state
 
         #4.获取集合名字
         collection = getattr(config, 'chunks_collection')
+        if state.get('source_type') == 'wrong_entry':
+            collection = config.wrong_entries_collection
+            if collection == config.chunks_collection:
+                raise ValidationError('错题集合不能与原有资料集合相同', self.name)
 
         #5,确保集合存在（判断集合是否有、没有 创建新的【schema index】）
         # 5.确保集合存在（判断集合是否有、没有 创建新的【schema index】）
@@ -195,10 +207,36 @@ class ImportMilvusNode(BaseNode):
 
         final_chunks = inserter.insert(chunks=validated_chunks)
 
+        # 错题重新同步时只清理同一用户、同一道题的旧切片
+        if state.get('source_type') == 'wrong_entry':
+            self._clear_old_entry_chunks(milvus_client, collection, final_chunks)
+
         # 7. 更新state
         state['chunks']= final_chunks
 
         return state
+
+    def _clear_old_entry_chunks(self, client, collection, chunks):
+        #1.按用户和错题归组，保留本次插入的切片
+        entry_chunks = {}
+        for chunk in chunks:
+            chunk_id = chunk.get('chunk_id')
+            if not isinstance(chunk_id, int):
+                raise MilvusError('Milvus未返回有效切片ID，未清理旧索引', self.name)
+            key = (chunk['user_id'], chunk['entry_id'], chunk.get('kb_id', ''), chunk.get('notebook_id', ''))
+            entry_chunks.setdefault(key, []).append(chunk_id)
+
+        #2.写入成功后清理旧版本，不影响其他错题或用户
+        for (user_id, entry_id, kb_id, notebook_id), chunk_ids in entry_chunks.items():
+            expression = (
+                f'user_id == {json.dumps(user_id, ensure_ascii=False)} '
+                f'and entry_id == {json.dumps(entry_id, ensure_ascii=False)} '
+                f'and source_type == "wrong_entry" and chunk_id not in {chunk_ids}'
+            )
+            expression += f' and kb_id == {json.dumps(kb_id, ensure_ascii=False)}'
+            if kb_id:
+                expression += f' and notebook_id == {json.dumps(notebook_id, ensure_ascii=False)}'
+            client.delete(collection_name=collection, filter=expression)
 
 
 
@@ -229,6 +267,12 @@ class ImportMilvusNode(BaseNode):
         # 4. 判断有效集合
         if not validated_chunks:
             raise ValidationError("入库的chunk都无效", self.name)
+        if state.get('source_type') == 'wrong_entry':
+            if len(validated_chunks) != len(chunks):
+                raise EmbeddingError('部分错题切片缺少向量，停止本次入库', self.name)
+            for chunk in validated_chunks:
+                if chunk.get('user_id') != state.get('user_id') or not chunk.get('entry_id'):
+                    raise ValidationError('错题切片缺少有效的用户或错题归属', self.name)
 
         #获取稠密向量维度
         # 5. 获取向量维度
@@ -238,7 +282,7 @@ class ImportMilvusNode(BaseNode):
         return validated_chunks, dim, config
 
     def _ensure_has_collection(self, milvus_client: MilvusClient, collection_name: str, dim: int,
-                               delete_flag: bool = True):
+                               delete_flag: bool = False):
         self.log_step("step2", f"准备集合 {collection_name} 创建")
 
         # 1. 判断是否要删除集合
@@ -248,7 +292,7 @@ class ImportMilvusNode(BaseNode):
 
         # 2. 判断集合是否有
         if milvus_client.has_collection(collection_name=collection_name):
-            self.logger(f"{collection_name}集合已经存在")
+            self.logger.info(f"{collection_name}集合已经存在")
             return
 
         # 3. 创建约束

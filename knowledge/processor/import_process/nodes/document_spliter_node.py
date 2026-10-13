@@ -31,6 +31,11 @@ class DocumentSplitNode(BaseNode):
         #4.组装
         chunks = self._assemble_chunk(final_chunks)
 
+        # 标记资料来源，与个人错题索引区分
+        for chunk in chunks:
+            chunk['source_type'] = 'document'
+            chunk['user_id'] = state.get('user_id', '')
+
         #5.更新state['chunks']
         # 5. 更新state:chunks
         state['chunks'] = chunks

@@ -13,7 +13,7 @@ from knowledge.processor.query_process.state import QueryGraphState
 from knowledge.processor.query_process.base import BaseNode
 from knowledge.processor.query_process.config import get_config
 from knowledge.processor.query_process.exceptions import SearchError
-from knowledge.prompts.query.query_prompt import ITEM_NAME_EXTRACT_TEMPLATE
+from knowledge.prompts.query.query_prompt import ITEM_NAME_EXTRACT_TEMPLATE, ITEM_NAME_EXTRACT_SYSTEM_PROMPT
 from knowledge.utils.bge_m3_embedding_util import get_bge_m3_embedding_model, generate_hybrid_embeddings
 from knowledge.utils.milvus_util import get_milvus_client,create_hybrid_search_requests,execute_hybrid_search_query
 from langchain_core.messages import SystemMessage, HumanMessage
@@ -252,7 +252,7 @@ class ItemNameExtractor:
         # 2. 定义提示词(用户级别的)
         human_prompt = ITEM_NAME_EXTRACT_TEMPLATE.format(history_text=history_text if history_text else "暂无上下文",
                                                          query = original_query)
-        system_prompt = "你是一个专业的客服助手，擅长理解用户意图和提取关键信息。"
+        system_prompt = ITEM_NAME_EXTRACT_SYSTEM_PROMPT
 
         #3.LLM调用
         llm_response = llm_client.invoke([
@@ -319,7 +319,11 @@ class ItemNameConfirmNode(BaseNode):
         session_id = state.get("session_id", "")
         try:
             # 2. 构建历史对话
-            chat_history = get_recent_messages(session_id, limit=10) if session_id else []
+            chat_history = state.get('history') or []
+            if not state.get('history_loaded'):
+                chat_history = get_recent_messages(
+                    session_id, limit=10, user_id=state.get('user_id') or None
+                ) if session_id else []
         except Exception as e:
             self.logger.warning(f"读取历史记录失败: {e}")
             chat_history = []
@@ -359,10 +363,10 @@ class ItemNameConfirmNode(BaseNode):
             state["rewritten_query"] = rewritten_query
             state["item_names"] = confirmed
         elif options:
-            state["answer"] = (f"我不确定您指的是哪款产品。"
-                               f"您是在询问以下产品吗：{'、'.join(options)}？")
+            state["answer"] = (f"还需要确认你要学习的主题或资料。"
+                               f"你指的是以下哪一项：{'、'.join(options)}？")
         else:
-            state["answer"] = "抱歉，我无法识别您询问的具体产品名称，请提供更准确的产品名称或型号。"
+            state["answer"] = "目前无法识别相关学习主题或资料，请补充题目内容、知识点或资料名称。"
 
 
 if __name__ == "__main__":

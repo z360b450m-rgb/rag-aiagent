@@ -29,24 +29,34 @@ MAX_ENTITY_NAME_LENGTH = 15
 ALLOWED_ENTITY_LABELS: Set[str] = {
     "Device", "Part", "Operation", "Step",
     "Warning", "Condition", "Tool",
+    "Subject", "KnowledgePoint", "Formula", "Method", "Question", "ErrorType",
 }
 # 关系类型白名单
 ALLOWED_RELATION_TYPES: Set[str] = ({
     "HAS_OPERATION", "HAS_PART", "HAS_STEP", "USES_TOOL",
     "HAS_WARNING", "NEXT_STEP", "AFFECTS", "REQUIRES",
     "MENTIONED_IN", "RELATED_TO",
+    "BELONGS_TO", "HAS_KNOWLEDGE_POINT", "USES_FORMULA", "USES_METHOD",
+    "HAS_ERROR", "PREREQUISITE_OF",
 })
 DEFAULT_RELATION_TYPES = "RELATED_TO"
 
 RELATION_ENDPOINT_LABELS = {
     "HAS_OPERATION": ({"Device"}, {"Operation"}),
     "HAS_PART": ({"Device"}, {"Part"}),
-    "HAS_STEP": ({"Operation"}, {"Step"}),
+    "HAS_STEP": ({"Operation", "Question", "Method"}, {"Step"}),
     "USES_TOOL": ({"Step"}, {"Tool"}),
     "HAS_WARNING": ({"Operation", "Step"}, {"Warning"}),
     "NEXT_STEP": ({"Step"}, {"Step"}),
     "AFFECTS": ({"Step"}, {"Part"}),
-    "REQUIRES": ({"Step", "Operation"}, {"Condition"}),
+    "REQUIRES": ({"Step", "Operation", "KnowledgePoint", "Formula", "Method"}, {"Condition"}),
+    # 学习类关系与提示词保持一致，旧类型用于兼容已有数据
+    "BELONGS_TO": ({"KnowledgePoint", "Formula", "Method"}, {"Subject"}),
+    "HAS_KNOWLEDGE_POINT": ({"Question"}, {"KnowledgePoint"}),
+    "USES_FORMULA": ({"Question", "Method", "Step"}, {"Formula"}),
+    "USES_METHOD": ({"Question", "Step"}, {"Method"}),
+    "HAS_ERROR": ({"Question", "Step"}, {"ErrorType"}),
+    "PREREQUISITE_OF": ({"KnowledgePoint"}, {"KnowledgePoint"}),
 }
 
 

@@ -27,7 +27,9 @@ class QueryService:
         if is_stream:
             create_sse_queue(task_id)
 
-    def run_query_graph(self, task_id: str, session_id: str, user_query: str, is_stream: bool):
+    def run_query_graph(self, task_id: str, session_id: str, user_query: str, is_stream: bool,
+                        *, user_id: str = '', current_question=None, search_scope: str = '',
+                        stats_access_token: str = '', kb_ids=None):
         """执行 LangGraph 查询流程。"""
         try:
             from knowledge.processor.query_process.main_graph import query_app
@@ -35,6 +37,9 @@ class QueryService:
             default_state = create_default_state(
                 original_query=user_query, session_id=session_id,
                 task_id=task_id, is_stream=is_stream,
+                user_id=user_id, current_question=current_question, search_scope=search_scope,
+                stats_access_token=stats_access_token,
+                kb_ids=kb_ids or [],
             )
             query_app.invoke(default_state)
         except Exception as e:
@@ -59,9 +64,9 @@ class QueryService:
     def get_error(self, task_id: str) -> str:
         return get_task_result(task_id, "error", "")
 
-    def get_history(self, session_id: str, limit: int = 50) -> List[Dict[str, Any]]:
+    def get_history(self, session_id: str, limit: int = 50, user_id: str = '') -> List[Dict[str, Any]]:
         from knowledge.utils.mongo_history_util import get_recent_messages
-        records = get_recent_messages(session_id, limit=limit)
+        records = get_recent_messages(session_id, limit=limit, user_id=user_id or None)
         return [
             {
                 "_id": str(r.get("_id", "")),
@@ -75,6 +80,6 @@ class QueryService:
             for r in records
         ]
 
-    def clear_history(self, session_id: str) -> int:
+    def clear_history(self, session_id: str, user_id: str = '') -> int:
         from knowledge.utils.mongo_history_util import clear_history
-        return clear_history(session_id)
+        return clear_history(session_id, user_id=user_id or None)
