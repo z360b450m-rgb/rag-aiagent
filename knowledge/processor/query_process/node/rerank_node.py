@@ -29,6 +29,8 @@ class RerankNode(BaseNode):
         cutoff_docs = self._cliff_cutoff(reranked_docs)
         
         state['reranked_docs'] = cutoff_docs
+        if state.get('search_scope') == 'document' and state.get('kb_ids') and not cutoff_docs:
+            state['answer'] = '没有在当前知识库资料中检索到相关内容。可以换个知识点或补充学习资料。'
         
         return state
 
@@ -89,7 +91,7 @@ class RerankNode(BaseNode):
             chunk_id = str(rrf_doc.get('chunk_id', '')).strip()
             #1.4 格式化本地RRF的chunk结构
             format_rrf_doc = self._format_rrf_docs(content=content, title=title, chunk_id=chunk_id, source="local")
-            for field in ('source_type', 'entry_id', 'notebook_id', 'group_id', 'part'):
+            for field in ('source_type', 'entry_id', 'notebook_id', 'group_id', 'part', 'storage_prefix', 'source_object'):
                 if field in rrf_doc:
                     format_rrf_doc[field] = rrf_doc[field]
             final_docs.append(format_rrf_doc)
@@ -162,7 +164,7 @@ class RerankNode(BaseNode):
             return sored_score_docs
         except Exception as e:
             self.logger.error(f"Rerank重排序失败:{str(e)}")
-            return [{**merged_multi_docs, "score": None}]
+            return [{**doc, "score": None} for doc in merged_multi_docs]
 
 
 

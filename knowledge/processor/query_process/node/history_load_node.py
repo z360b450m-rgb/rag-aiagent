@@ -28,6 +28,11 @@ class HistoryLoadNode(BaseNode):
                     self.logger.warning(f'读取历史失败：{e}')
             #1.2更新历史对话
             state['history'] = history
+            #1.3只恢复最新助手消息的待确认任务，空值表示已经完成或取消
+            for row in reversed(history):
+                if row.get('role') == 'assistant':
+                    state['pending_request'] = row.get('pending_request') or {}
+                    break
             #2.获取上轮已确认的任务范围
             #最新消息的空范围表示旧任务已结束，不能继续查找更旧的范围
             for row in reversed(history):

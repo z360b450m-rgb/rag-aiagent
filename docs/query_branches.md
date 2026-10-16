@@ -17,8 +17,47 @@
 - `chat`：Chat 提示词 → LLM → 统一输出。普通对话不访问搜索节点。
 - `rag`：选择教学资料或个人错题检索 → RRF → 精排 → 回答 → 统一输出。
 - `stats`：提取固定筛选条件 → 错题后端的MySQL只读统计 → LLM流式整理 → 统一输出。
+- `review`：读取待复习/知识点匹配题 → 真实记录优先级与带证据的重要性重排序 → 复习计划或聊天知识点讲解 → 统一输出。详见 [复习分支设计](review_planning.md)。
 
 教学资料沿用主题确认后的四路并行检索：向量、HyDE、知识图谱和网络搜索。个人错题走独立 `WRONG_ENTRIES_COLLECTION` 集合，强制按 `user_id` 过滤；传入当前题目的 `id` 时，再按 `entry_id` 过滤。两类检索当前择一执行，不混合搜索。
+
+知识库学习使用 `learn/document`，不要求先有错题、错题本或复习记录。请求解析结合当前问题和最近对话，
+将实际讨论的概念与疑问补入检索问题。选中知识库的学习提问优先使用这一分支；打招呼、写作以及明确要求
+通用解释的请求继续普通聊天。显式指定个人错题的学习仍使用 `learn/wrong_entry`。
+
+`KnowledgeLearnNode` 读取服务端已完成入库的知识库范围，接入原有向量、HyDE、知识图谱三路检索，
+图谱按实体关系查回Milvus原文，再进入RRF、精排和专用知识点教学提示词。
+它不要求知识点先匹配共享主题名称索引，也不调用错题候选接口或联网搜索。回答按资料讲解概念、方法和自拟示例，
+允许通过聊天自测和连续追问；没有命中时说明资料不足，不要求先导入错题。语义匹配不代表已确认个人薄弱点。
+所选知识库的其他资料查询同样直接使用该检索入口，避免精确主题名称阻挡资料召回。
+
+资料检索按用户和所选 `kb_ids` 过滤。未选知识库时可查询当前用户资料及原有共享资料（空 `user_id`），
+选中知识库时只查询当前用户在所选库中的资料。资料学习历史单独保存 `task_type=knowledge_learning` 和知识库范围，
+追问恢复这一范围，新的选择优先；旧错题序号、当前题目和错题本不带入资料学习。
+
+`POST /upload` 支持可选表单字段 `kb_id` 与 `Authorization`，登录身份经业务后端验证后随资料切片写入。
+旧的匿名上传仍导入共享资料。独立上传的共享资料不会自动归入某个私人知识库。
+知识库资料通过 `/knowledge/libraries/import` 导入，走原有导入图：MinerU（PDF）→MinIO保存原文件、图片及Markdown→
+切片与BGE向量化→Milvus原文切片→实体向量与Neo4j关系图谱。账号、知识库和版本共同生成图谱命名空间，
+同名资料不会跨账号或知识库合并。私人资料不写入共享主题名称索引。
+旧向量和HyDE资料检索也遵循用户/知识库过滤，避免从其他入口读到私人资料。
+
+离线验证：`python -m unittest knowledge.test.test_knowledge_learning`。
+
+notes知识库列表、名称、归档状态和入库状态均由服务端提供；元数据存MongoDB，原文件和图片存MinIO。
+浏览器不保存资料正文、不传正文快照、不执行内存向量检索；提问只发送知识库ID。
+按用户明确要求，打开该功能会清理当前账号旧的 `review-knowledge-libraries-v1` 本地资料，不迁移，
+不清理聊天记录或错题。前端发送问题不以已入库错题数量为前提。
+所有节点成功后才发布ready。图谱阶段按切片显示进度；合法空实体结果保留原文Chunk，不编造知识实体，
+模型JSON不合法时重试，真实失败仍标failed。可用 `resume_document_graph` 从已保存切片补做缺失图谱，
+保留已成功部分，不重新上传或再次运行MinerU。首次并行检索的BGE初始化加锁，避免重复加载。
+
+知识库资料导入与题目导入分开：题目沿用原本地解析、草稿预览和确认流程，不自动写MinIO/Milvus/Neo4j。
+错题本手动入库仍需显式点击执行。
+
+验证：`python -m unittest knowledge.test.test_persistent_library knowledge.test.test_knowledge_learning knowledge.test.test_query_regressions`。
+notes端 `tests/e2e/test_knowledge_document_import.py` 验证服务端导入、进度和旧本地资料清理，
+`tests/e2e/test_pdf_question_import.py` 验证题目导入原有流程，`tests/e2e/test_notebook_index.py` 验证无错题也可直接提问。
 
 `search_scope` 为 `document` 或 `wrong_entry`，由统一分流节点根据解析后的对象设置。错题检索支持程序解析得到的 `notebook_ids`，并同时保留用户、知识库和当前题目的过滤。
 

@@ -33,6 +33,9 @@ class MarkDownImageNode(BaseNode):
 
         """
 
+        if state.get('persistent_document'):
+            from knowledge.services.document_library_service import store_document_assets
+            return store_document_assets(state)
         #1.获取配置对象
         config = get_config()
 

@@ -79,7 +79,8 @@ def clear_history( session_id: str, user_id: str = None) -> int:
         raise
 
 def save_chat_message( session_id: str, role: str, text: str, rewritten_query: str = "",
-                       item_names: List[str] = None , message_id:str=None, user_id: str = None, task_context: dict = None) -> str:
+                       item_names: List[str] = None , message_id:str=None, user_id: str = None,
+                       task_context: dict = None, pending_request: dict = None) -> str:
     """
     写入一条会话记录
     :param message_id: 主键
@@ -106,6 +107,8 @@ def save_chat_message( session_id: str, role: str, text: str, rewritten_query: s
         document['user_id'] = user_id
     if task_context is not None:
         document['task_context'] = task_context
+    if pending_request is not None:
+        document['pending_request'] = pending_request
 
     mongo_tool = get_history_mongo_tool()
     if message_id:

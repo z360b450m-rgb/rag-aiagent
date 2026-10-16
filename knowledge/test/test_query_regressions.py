@@ -1,11 +1,14 @@
 """验证与上游对照时发现的商品对齐和向量检索问题。"""
 
 import unittest
+import time
+from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from knowledge.processor.query_process.exceptions import SearchError
 from knowledge.processor.query_process.node import item_name_confirm_node, vector_search_node
+from knowledge.processor.query_process.node import kg_search_node
 from knowledge.utils import bge_m3_embedding_util
 
 
@@ -54,6 +57,30 @@ class ItemNameAlignmentTests(unittest.TestCase):
 
 
 class VectorSearchTests(unittest.TestCase):
+    def test_existing_knowledge_entity_uses_scoped_exact_match_before_score_threshold(self):
+        client = MagicMock()
+        client.query.return_value = [{'entity_name': '增长率', 'item_name': 'knowledge:scope', 'source_chunk_id': '1'}]
+        aligner = kg_search_node._EntityAligner('entities')
+        with patch.object(kg_search_node, 'create_hybrid_search_requests') as search:
+            result = aligner._align_one(client, 'entities', 'item_name in ["knowledge:scope"]',
+                                       [[0.1]], [{1: 0.2}], 0, '增长率')
+        self.assertEqual(result[0]['aligned'], '增长率')
+        self.assertIn('knowledge:scope', client.query.call_args.kwargs['filter'])
+        self.assertIn('entity_name == "增长率"', client.query.call_args.kwargs['filter'])
+        search.assert_not_called()
+
+    def test_parallel_searches_initialize_shared_embedding_model_once(self):
+        shared = object()
+        def create(**_kwargs):
+            time.sleep(0.02)
+            return shared
+        with patch.object(bge_m3_embedding_util, 'bge_m3_ef', None), \
+                patch.object(bge_m3_embedding_util, 'BGEM3EmbeddingFunction', side_effect=create) as factory:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                models = list(pool.map(lambda _: bge_m3_embedding_util.get_bge_m3_embedding_model(), range(8)))
+        self.assertTrue(all(model is shared for model in models))
+        factory.assert_called_once()
+
     def test_single_query_passes_one_sparse_vector(self):
         node = vector_search_node.VectorSearchNode()
         state = {"rewritten_query": "如何测量电阻", "item_names": ["RS-12"]}

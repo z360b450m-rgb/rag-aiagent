@@ -34,9 +34,18 @@ class ImportGraphState(TypedDict, total=False):
     source_type: str  # document：教学资料；wrong_entry：个人错题
     user_id: str  # 由业务后端传入的当前用户 ID
     kb_id: str  # 手动入库的目标知识库
+    persistent_document: bool
+    storage_prefix: str
+    source_object: str
+    graph_stats: dict
+    resume_graph: bool
     entries: List[Dict[str, Any]]  # MySQL 错题接口返回的结构化数据
     question_groups: List[Dict[str, Any]]  # 题组及公共材料
     cleaned_entries: List[Dict[str, Any]]  # 清洗后的检索副本
+    publication_jobs: list  # 单调版本预留及材料依赖快照
+    semantic_views: list  # 已通过token覆盖检查的视图
+    embedded_views: list  # 独立语义视图向量，不写旧错题集合
+    publication_result: dict  # 双库校验与条件发布结果
 
     # ==================== 控制标志 ====================
 
@@ -77,9 +86,18 @@ GRAPH_DEFAULT_STATE: ImportGraphState = {
     "source_type": "document",
     "user_id": "",
     "kb_id": "",
+    "persistent_document": False,
+    "storage_prefix": "",
+    "source_object": "",
+    "graph_stats": {},
+    "resume_graph": False,
     "entries": [],
     "question_groups": [],
     "cleaned_entries": [],
+    "publication_jobs": [],
+    "semantic_views": [],
+    "embedded_views": [],
+    "publication_result": {},
 
     "is_pdf_read_enabled": False,
 

@@ -18,12 +18,15 @@ from knowledge.processor.query_process.node.rerank_node import RerankNode
 from knowledge.processor.query_process.node.history_load_node import HistoryLoadNode
 from knowledge.processor.query_process.node.request_parse_node import RequestParseNode
 from knowledge.processor.query_process.node.scope_resolve_node import ScopeResolveNode
+from knowledge.processor.query_process.node.clarification_node import ClarificationNode
 from knowledge.processor.query_process.node.dispatch_node import DispatchNode
 from knowledge.processor.query_process.node.chat_node import ChatNode
 from knowledge.processor.query_process.node.llm_node import LLMNode
 from knowledge.processor.query_process.node.stats_node import StatsNode
+from knowledge.processor.query_process.node.review_plan_node import ReviewPlanNode
 from knowledge.processor.query_process.node.retrieval_router_node import RetrievalRouterNode
 from knowledge.processor.query_process.node.wrong_entry_search_node import WrongEntrySearchNode
+from knowledge.processor.query_process.node.knowledge_learn_node import KnowledgeLearnNode
 
 # 加载环境变量
 load_project_env()
@@ -58,7 +61,7 @@ def route_after_dispatch(state: QueryGraphState) -> str:
     #1.获取统一分流结果
     route = state.get('route')
     #2.校验允许的业务路径
-    if route not in ('chat', 'rag', 'stats', 'clarify'):
+    if route not in ('chat', 'rag', 'stats', 'review', 'clarify'):
         raise ValueError('统一分流没有返回有效路线')
     #3.返回下一个业务分支
     return route
@@ -72,6 +75,8 @@ def route_after_retrieval(state: QueryGraphState) -> str:
     #2.使用已确认的范围进入错题检索
     if state.get('search_scope') == 'wrong_entry':
         return 'wrong_entry_search'
+    if (state.get('request_plan') or {}).get('action') == 'learn' or state.get('kb_ids'):
+        return 'knowledge_learn'
     #3.资料检索先确认学习主题
     return 'item_name_confirm'
 
@@ -90,12 +95,15 @@ def create_query_graph() -> CompiledStateGraph:
         'history_load': HistoryLoadNode(),
         'request_parse': RequestParseNode(),
         'scope_resolve': ScopeResolveNode(),
+        'clarification': ClarificationNode(),
         'dispatch': DispatchNode(),
         'chat': ChatNode(),
         'llm': LLMNode(),
         'stats': StatsNode(),
+        'review': ReviewPlanNode(),
         'retrieval_router': RetrievalRouterNode(),
         'wrong_entry_search': WrongEntrySearchNode(),
+        'knowledge_learn': KnowledgeLearnNode(),
         'item_name_confirm': ItemNameConfirmNode(),
         'multi_search': lambda state: {},
         'search_embedding': _search_updates(VectorSearchNode(), 'embedding_chunks'),
@@ -114,13 +122,17 @@ def create_query_graph() -> CompiledStateGraph:
     workflow.set_entry_point('history_load')
     workflow.add_edge('history_load', 'request_parse')
     workflow.add_edge('request_parse', 'scope_resolve')
-    workflow.add_edge('scope_resolve', 'dispatch')
+    workflow.add_edge('scope_resolve', 'clarification')
+    workflow.add_edge('clarification', 'dispatch')
     workflow.add_conditional_edges('dispatch', route_after_dispatch, {
-        'chat': 'chat', 'rag': 'retrieval_router', 'stats': 'stats', 'clarify': 'answer_output',
+        'chat': 'chat', 'rag': 'retrieval_router', 'stats': 'stats', 'review': 'review', 'clarify': 'answer_output',
     })
     workflow.add_edge('chat', 'llm')
     workflow.add_edge('llm', 'answer_output')
     workflow.add_conditional_edges('stats', route_after_item_confirm, {
+        True: 'answer_output', False: 'llm',
+    })
+    workflow.add_conditional_edges('review', route_after_item_confirm, {
         True: 'answer_output', False: 'llm',
     })
 
@@ -128,12 +140,18 @@ def create_query_graph() -> CompiledStateGraph:
     workflow.add_conditional_edges('retrieval_router', route_after_retrieval, {
         'answer_output': 'answer_output',
         'wrong_entry_search': 'wrong_entry_search',
+        'knowledge_learn': 'knowledge_learn',
         'item_name_confirm': 'item_name_confirm',
     })
     workflow.add_conditional_edges('item_name_confirm', route_after_item_confirm, {
         False: 'multi_search', True: 'answer_output',
     })
-    workflow.add_edge('wrong_entry_search', 'rrf')
+    workflow.add_conditional_edges('wrong_entry_search',
+        lambda state: 'answer_output' if state.get('semantic_retrieval') else 'rrf',
+        {'answer_output': 'answer_output', 'rrf': 'rrf'})
+    workflow.add_conditional_edges('knowledge_learn', route_after_item_confirm, {
+        True: 'answer_output', False: 'multi_search',
+    })
 
     #5.资料四路搜索并行执行，只提交各自的检索结果
     search_nodes = ['search_embedding', 'search_embedding_hyde', 'query_kg', 'web_search_mcp']

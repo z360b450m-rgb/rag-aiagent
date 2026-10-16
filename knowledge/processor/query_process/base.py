@@ -116,9 +116,11 @@ class BaseNode(ABC):
             'knowledge_graph_search_node': '正在查询知识点及其关联关系。',
             'mcp_search_node': '正在尝试搜索相关网络资料。',
             'wrong_entry_search_node': '正在检索当前用户的相关错题。',
+            'knowledge_learn_node': '正在根据对话中的学习主题检索知识库资料。',
             'rerank_node': '正在比较检索内容与问题的相关性。',
             'llm_node': '正在整理回答，随后逐段输出。',
             'stats_node': '正在根据筛选条件查询当前账号的真实学习记录。',
+            'review_plan_node': '正在读取待复习题目，并结合真实作答记录和教学依据确定复习顺序。',
         }
         message = start_messages.get(self.name, '') if phase == 'start' else ''
 
@@ -129,6 +131,7 @@ class BaseNode(ABC):
                     'chat': '这个问题进入普通对话分支。',
                     'rag': '这个问题进入学习资料或错题检索分支。',
                     'stats': '这个问题需要真实学习记录，进入统计查询分支。',
+                    'review': '这个问题进入复习计划或错题知识点学习分支。',
                     'clarify': '需要补充条件或确认可用范围，请查看回复。',
                 }.get(state.get('route'), '')
             elif self.name == 'retrieval_router_node':
@@ -145,6 +148,10 @@ class BaseNode(ABC):
                 )
             elif self.name == 'stats_node':
                 message = '已取得MySQL统计结果，正在整理回答。' if state.get('stats_result') else '统计查询需要补充条件或重新登录，请查看回复。'
+            elif self.name == 'review_plan_node':
+                result = state.get('review_result') or {}
+                message = (f'已选出{result["selected_count"]}道题，正在组织复习步骤或知识点讲解。'
+                           if result else '尚未取得可用的复习题目，请查看回复。')
         if self.name == 'answer_output_node' and phase == 'start':
             message = '正在输出已整理的回复。' if state.get('answer') else '正在结合参考内容整理讲解，并逐段输出。'
 

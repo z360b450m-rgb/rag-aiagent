@@ -12,7 +12,8 @@ load_project_env()
 
 cache_llm_client = {}
 
-def get_llm_client(mode_name: str = None , temperature: float = 0.0, response_format: bool = False):
+def get_llm_client(mode_name: str = None , temperature: float = 0.0, response_format: bool = False,
+                   *, timeout_seconds: float | None = None, max_retries: int = 2):
 
 
 
@@ -26,7 +27,7 @@ def get_llm_client(mode_name: str = None , temperature: float = 0.0, response_fo
     api_base = os.getenv('OPEN_API_BASE') or os.getenv('OPENAI_API_BASE')
 
     # 复合缓存key(a,b)
-    cache_key = (model_name, temperature, response_format)
+    cache_key = (model_name, temperature, response_format, timeout_seconds, max_retries)
 
     #2.缓存命中直接返回
     if cache_key in cache_llm_client:
@@ -46,7 +47,8 @@ def get_llm_client(mode_name: str = None , temperature: float = 0.0, response_fo
             openai_api_base = api_base,
             temperature=temperature,
             extra_body= {'enable_thinking': False},
-            model_kwargs= model_kwargs
+            model_kwargs=model_kwargs,
+            timeout=timeout_seconds, max_retries=max_retries,
         )
 
         #5.同步数据

@@ -52,6 +52,8 @@ def delete_entry_index(user_id, kb_id, notebook_id, entry_id):
     config = get_config()
     if config.wrong_entries_collection == config.chunks_collection:
         raise ValueError('错题集合与资料集合不能相同')
+    from knowledge.services.wrong_entry.runtime import delete_index
+    delete_index(user_id, kb_id, notebook_id, entry_id)
     client = get_milvus_client()
     if client is None:
         raise ValueError('Milvus unavailable')
@@ -67,15 +69,20 @@ def delete_entry_index(user_id, kb_id, notebook_id, entry_id):
 
 def upsert_entry_index(owner, payload):
     from knowledge.processor.import_process.main_graph import run_wrong_entry_graph
-    from knowledge.utils.milvus_util import get_milvus_client
-    from knowledge.processor.import_process.config import get_config
     if not payload.entry or payload.entry.get('id') != payload.entry_id or \
             payload.entry.get('notebook_id') != payload.notebook_id or payload.entry.get('user_id') != owner:
         raise HTTPException(422, '错题归属或ID不一致')
+    from knowledge.services.document_library_service import owned_library
+    try:
+        library = owned_library(owner, str(payload.kb_id))
+    except KeyError as exc:
+        raise HTTPException(404, '目标知识库不存在') from exc
+    if library['status'] not in ('empty', 'ready'):
+        raise HTTPException(409, '目标知识库正在处理或已停止，暂不能写入错题索引')
     result = run_wrong_entry_graph(user_id=owner, entries=[payload.entry],
                                   question_groups=payload.question_groups, kb_id=str(payload.kb_id))
-    get_milvus_client().flush(collection_name=get_config().wrong_entries_collection)
-    return len(result['chunks'])
+    # The semantic publisher already flushed and verified its dedicated collection and graph.
+    return result['publication_result']['view_count']
 
 
 @router.post('/index/wrong-entry')

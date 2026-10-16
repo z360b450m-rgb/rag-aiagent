@@ -17,8 +17,24 @@ from knowledge.processor.query_process.base import setup_logging
 
 def create_app() -> FastAPI:
     app = FastAPI(title="Query Service", description="知识库查询服务")
+    from knowledge.api.chat_title_router import router as chat_title_router
+    app.include_router(chat_title_router)
+    from knowledge.api.document_library_router import router as document_library_router
+    app.include_router(document_library_router)
     from knowledge.api.notebook_index_router import router as notebook_index_router
     app.include_router(notebook_index_router)
+    from knowledge.api.review_importance_router import router as review_importance_router
+    app.include_router(review_importance_router)
+    from knowledge.api.review_grading_router import router as review_grading_router
+    app.include_router(review_grading_router)
+    from knowledge.api.review_bundle_router import router as review_bundle_router
+    app.include_router(review_bundle_router)
+    from knowledge.api.pdf_question_import_router import router as pdf_question_import_router
+    app.include_router(pdf_question_import_router)
+    from knowledge.api.pdf_document_import_router import router as pdf_document_import_router
+    app.include_router(pdf_document_import_router)
+    from knowledge.api.image_ocr_router import router as image_ocr_router
+    app.include_router(image_ocr_router)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"], allow_credentials=True,
@@ -55,11 +71,18 @@ def register_routes(app: FastAPI):
         #2.先统一历史身份，再单独设置知识库检索范围。
         owner = history_owner(authorization)
         context = {'user_id': owner}
+        if request.entry_request:
+            if not owner:
+                raise HTTPException(status_code=401, detail='请先登录')
+            context['entry_request'] = request.entry_request.model_dump()
         if request.kb_ids:
             if not owner:
                 raise HTTPException(status_code=401, detail='请先登录')
             context['search_scope'] = 'wrong_entry'
             context['kb_ids'] = [str(value) for value in request.kb_ids]
+        if request.entry_request:
+            # 卡片指定题目优先于聊天窗口的知识库选择；节点重新校验题目归属。
+            context['kb_ids'] = []
         session_id = request.session_id or service.generate_session_id()
         task_id = service.generate_task_id()
         service.submit_query(task_id, request.is_stream)
@@ -80,7 +103,8 @@ def register_routes(app: FastAPI):
         if error:
             raise HTTPException(status_code=500, detail=error)
         answer = service.get_answer(task_id)
-        return QueryResponse(message="处理完成", session_id=session_id, answer=answer)
+        return QueryResponse(message="处理完成", session_id=session_id, answer=answer,
+                             clarification_choices=service.get_choices(task_id))
 
     @app.get("/stream/{task_id}")
     async def stream(task_id: str, request: Request):

@@ -9,8 +9,10 @@ from typing import TypeVar, Optional
 import logging
 
 from knowledge.utils.task_util import add_running_task, add_done_task
+from knowledge.utils.import_log_util import import_log_context
 from knowledge.processor.import_process.config import ImportConfig, get_config
 from knowledge.processor.import_process.exceptions import ImportProcessError
+from knowledge.services.document_library_service import check_import_cancelled, DocumentImportCancelled
 T = TypeVar("T")  # 泛型状态类型
 
 
@@ -45,8 +47,13 @@ class BaseNode(ABC):
         """
         self.config = config or get_config()
         self.logger = logging.getLogger(f"import.{self.name}")
+        self.logger.setLevel(logging.INFO)
 
     def __call__(self, state: T) -> T:
+        with import_log_context(state.get('task_id', ''), self.name):
+            return self._run(state)
+
+    def _run(self, state: T) -> T:
         """
         节点执行入口
 
@@ -67,6 +74,7 @@ class BaseNode(ABC):
         task_id = state.get("task_id", "")
 
         try:
+            check_import_cancelled()
             # 1. 开始准备执行节点
             self.logger.info(f"--- {self.name} 开始 ---")
             if task_id:
@@ -75,6 +83,7 @@ class BaseNode(ABC):
 
             # 2. 执行节点
             result = self.process(state)
+            check_import_cancelled()
 
             # 3. 执行节点成功
             self.logger.info(f"--- {self.name} 完成 ---")
@@ -82,6 +91,8 @@ class BaseNode(ABC):
                 # 3.1 更新状态
                 add_done_task(task_id, self.name)
             return result
+        except DocumentImportCancelled:
+            raise
         except Exception as e:
             self.logger.error(f"{self.name} 执行失败: {e}")
             raise ImportProcessError(

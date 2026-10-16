@@ -1,575 +1,240 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="zh-CN">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>文件导入服务</title>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>知识库学习资料导入</title>
     <style>
-        body {
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
-            margin: 0;
-            padding: 20px;
-            display: flex;
-            justify-content: center;
-            min-height: 100vh;
-            /* 科技感背景 */
-            background-color: #0f172a;
-            background-image: radial-gradient(circle at 15% 50%, rgba(56, 189, 248, 0.08) 0%, transparent 50%),
-            radial-gradient(circle at 85% 30%, rgba(129, 140, 248, 0.08) 0%, transparent 50%),
-            linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
-            linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
-            background-size: 100% 100%, 100% 100%, 40px 40px, 40px 40px;
-        }
-
-        .container {
-            width: 100%;
-            max-width: 800px;
-            background: rgba(30, 41, 59, 0.7);
-            backdrop-filter: blur(10px);
-            -webkit-backdrop-filter: blur(10px);
-            padding: 30px;
-            border-radius: 16px;
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
-            color: #e2e8f0;
-        }
-
-        h1 {
-            color: #f8fafc;
-            text-align: center;
-            margin-bottom: 30px;
-            font-weight: 600;
-            letter-spacing: 1px;
-            text-shadow: 0 0 20px rgba(56, 189, 248, 0.4);
-        }
-
-        .upload-area {
-            border: 2px dashed rgba(56, 189, 248, 0.4);
-            background: rgba(15, 23, 42, 0.4);
-            border-radius: 12px;
-            padding: 40px;
-            text-align: center;
-            cursor: pointer;
-            transition: all 0.3s ease;
-            margin-bottom: 20px;
-            position: relative;
-            overflow: hidden;
-        }
-
-        .upload-area:hover {
-            border-color: #38bdf8;
-            background: rgba(56, 189, 248, 0.05);
-            box-shadow: inset 0 0 20px rgba(56, 189, 248, 0.1);
-        }
-
-        .upload-icon {
-            font-size: 48px;
-            margin-bottom: 15px;
-            filter: drop-shadow(0 0 10px rgba(56, 189, 248, 0.5));
-        }
-
-        .upload-text {
-            color: #94a3b8;
-            font-size: 16px;
-        }
-
-        .file-input {
-            display: none;
-        }
-
-        .file-list {
-            margin-top: 30px;
-            display: flex;
-            flex-direction: column;
-            gap: 15px;
-        }
-
-        .file-item {
-            background: rgba(15, 23, 42, 0.6);
-            border: 1px solid rgba(255, 255, 255, 0.05);
-            border-radius: 12px;
-            padding: 20px;
-            display: flex;
-            justify-content: space-between;
-            align-items: flex-start;
-            transition: transform 0.2s ease, box-shadow 0.2s ease;
-        }
-
-        .file-item:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
-            border-color: rgba(56, 189, 248, 0.3);
-        }
-
-        .file-info {
-            display: flex;
-            flex-direction: column;
-            flex: 1;
-            margin-right: 20px;
-        }
-
-        .file-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 12px;
-        }
-
-        .file-name {
-            font-weight: 600;
-            color: #f1f5f9;
-            font-size: 16px;
-        }
-
-        .file-size {
-            font-size: 13px;
-            color: #64748b;
-        }
-
-        .status-badge {
-            padding: 6px 14px;
-            border-radius: 20px;
-            font-size: 13px;
-            font-weight: 600;
-            color: white;
-            min-width: 80px;
-            text-align: center;
-            letter-spacing: 0.5px;
-            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
-        }
-
-        .status-uploading {
-            background: linear-gradient(135deg, #f59e0b, #d97706);
-        }
-
-        .status-processing {
-            background: linear-gradient(135deg, #3b82f6, #2563eb);
-        }
-
-        .status-completed {
-            background: linear-gradient(135deg, #10b981, #059669);
-        }
-
-        .status-error {
-            background: linear-gradient(135deg, #ef4444, #dc2626);
-        }
-
-        .progress-wrapper {
-            margin-top: 8px;
-            display: none;
-        }
-
-        .progress-bar-container {
-            width: 100%;
-            height: 6px;
-            background-color: rgba(15, 23, 42, 0.8);
-            border-radius: 3px;
-            overflow: hidden;
-            box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
-            position: relative;
-        }
-
-        .progress-bar {
-            height: 100%;
-            width: 0%;
-            border-radius: 3px;
-            transition: width 0.4s cubic-bezier(0.4, 0, 0.2, 1), background-color 0.4s;
-            position: relative;
-            overflow: hidden;
-        }
-
-        .progress-bar::after {
-            content: "";
-            position: absolute;
-            top: 0;
-            left: 0;
-            bottom: 0;
-            right: 0;
-            background: linear-gradient(
-                    90deg,
-                    rgba(255, 255, 255, 0) 0%,
-                    rgba(255, 255, 255, 0.2) 50%,
-                    rgba(255, 255, 255, 0) 100%
-            );
-            animation: shimmer 2s infinite;
-        }
-
-        @keyframes shimmer {
-            0% {
-                transform: translateX(-100%);
-            }
-            100% {
-                transform: translateX(100%);
-            }
-        }
-
-        .progress-text {
-            font-size: 12px;
-            color: #94a3b8;
-            margin-top: 6px;
-            text-align: right;
-            font-variant-numeric: tabular-nums;
-        }
-
-        .log-details {
-            margin-top: 15px;
-            font-size: 13px;
-            color: #cbd5e1;
-            background: rgba(0, 0, 0, 0.2);
-            border-radius: 8px;
-            padding: 10px;
-            border: 1px solid rgba(255, 255, 255, 0.05);
-        }
-
-        .log-details summary {
-            cursor: pointer;
-            user-select: none;
-            color: #94a3b8;
-            outline: none;
-            display: flex;
-            align-items: center;
-            font-weight: 500;
-        }
-
-        .log-details summary:hover {
-            color: #38bdf8;
-        }
-
-        .log-details summary::marker {
-            color: #64748b;
-        }
-
-        .log-list {
-            margin: 12px 0 0 0;
-            padding: 0;
-            list-style: none;
-            max-height: 150px;
-            overflow-y: auto;
-        }
-
-        .log-list::-webkit-scrollbar {
-            width: 6px;
-        }
-
-        .log-list::-webkit-scrollbar-track {
-            background: rgba(0, 0, 0, 0.1);
-            border-radius: 3px;
-        }
-
-        .log-list::-webkit-scrollbar-thumb {
-            background: rgba(255, 255, 255, 0.1);
-            border-radius: 3px;
-        }
-
-        .log-list::-webkit-scrollbar-thumb:hover {
-            background: rgba(255, 255, 255, 0.2);
-        }
-
-        .log-list li {
-            margin: 6px 0;
-            line-height: 1.5;
-            display: flex;
-            align-items: center;
-        }
-
-        .log-list li::before {
-            content: "•";
-            color: #38bdf8;
-            font-weight: bold;
-            display: inline-block;
-            width: 1em;
-            margin-left: -1em;
-            margin-right: 8px;
-        }
-
-        .log-done {
-            color: #a7f3d0;
-        }
-
-        .log-done::before {
-            content: "✓" !important;
-            color: #10b981 !important;
-        }
-
-        .log-running {
-            color: #bae6fd;
-            animation: pulseText 2s infinite;
-        }
-
-        .log-running::before {
-            content: "↻" !important;
-            color: #3b82f6 !important;
-            animation: spin 2s linear infinite;
-        }
-
-        @keyframes pulseText {
-            0%, 100% {
-                opacity: 1;
-            }
-            50% {
-                opacity: 0.7;
-            }
-        }
-
-        @keyframes spin {
-            100% {
-                transform: rotate(360deg);
-            }
-        }
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 32px 16px; background: #0f172a; color: #e2e8f0; font-family: system-ui, sans-serif; }
+      main { max-width: 960px; margin: auto; }
+      h1 { margin: 0 0 12px; font-size: 26px; }
+      .muted { color: #94a3b8; font-size: 13px; line-height: 1.6; }
+      .upload-area { display: block; width: 100%; margin: 24px 0; padding: 32px 16px; border: 2px dashed #475569; border-radius: 14px; background: #1e293b; color: inherit; cursor: pointer; text-align: center; font: inherit; }
+      .upload-area:hover, .upload-area.dragging { border-color: #38bdf8; background: #172c42; }
+      button:focus-visible, summary:focus-visible, select:focus-visible { outline: 2px solid #38bdf8; outline-offset: 3px; }
+      .upload-area strong { display: block; margin-bottom: 8px; }
+      .file-list { display: grid; gap: 20px; }
+      .file-item { min-width: 0; padding: 22px; background: #1e293b; border: 1px solid #334155; border-radius: 14px; }
+      .file-header { display: flex; gap: 16px; justify-content: space-between; align-items: start; }
+      .file-name { margin: 0 0 6px; font-size: 16px; overflow-wrap: anywhere; }
+      .status-badge { flex-shrink: 0; padding: 6px 12px; border-radius: 20px; font-size: 12px; background: #854d0e; }
+      .status-processing { background: #1d4ed8; }
+      .status-completed { background: #047857; }
+      .status-error { background: #b91c1c; }
+      .progress-bar-container { height: 6px; margin-top: 18px; background: #0f172a; border-radius: 3px; overflow: hidden; }
+      .progress-bar { height: 100%; background: #38bdf8; width: 0; transition: width .3s; }
+      .progress-text { margin-top: 8px; }
+      .node-list { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; list-style: none; }
+      .node-list li { padding: 5px 9px; border: 1px solid #334155; border-radius: 6px; font-size: 12px; }
+      .node-done { color: #6ee7b7; }
+      .node-running { color: #7dd3fc; }
+      .log-details { margin-top: 16px; border-top: 1px solid #334155; padding-top: 16px; }
+      summary { cursor: pointer; font-size: 14px; }
+      .log-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 14px 0 10px; font-size: 12px; }
+      .log-toolbar label { display: flex; align-items: center; gap: 6px; }
+      select, .retry { color: #e2e8f0; background: #0f172a; border: 1px solid #475569; border-radius: 6px; padding: 5px 8px; }
+      .log-list { height: 280px; overflow: auto; margin: 0; padding: 12px; list-style: none; border: 1px solid #334155; border-radius: 8px; background: #0b1220; font: 12px/1.7 ui-monospace, Consolas, monospace; }
+      .log-list li { display: grid; grid-template-columns: 64px 58px minmax(0, 1fr); gap: 6px; margin-bottom: 8px; align-items: start; }
+      .log-time { color: #64748b; }
+      .log-level { color: #7dd3fc; }
+      .log-message { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+      .log-node { color: #c4b5fd; }
+      .log-warning .log-level, .log-warning .log-message { color: #fcd34d; }
+      .log-error .log-level, .log-error .log-message { color: #fca5a5; }
+      .error-message { color: #fca5a5; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+      .connection-message { color: #fcd34d; font-size: 12px; }
+      [hidden] { display: none !important; }
+      @media (max-width: 520px) { body { padding: 20px 12px; } .file-item { padding: 16px 12px; } .log-list { padding: 8px; } .log-list li { grid-template-columns: 58px 45px minmax(0, 1fr); gap: 4px; font-size: 11px; } }
+      @media (prefers-reduced-motion: reduce) { .progress-bar { transition: none; } }
     </style>
-</head>
-<body>
+  </head>
+  <body>
+    <main>
+      <h1>知识库学习资料导入</h1>
+      <p class="muted">上传 PDF 或 Markdown，查看每个节点的处理步骤与运行日志。</p>
+      <button type="button" class="upload-area" id="dropZone">
+        <strong>点击选择或拖入学习资料</strong>
+        <span class="muted">支持 PDF / MD，可同时选择多个文件</span>
+      </button>
+      <input type="file" id="fileInput" accept=".pdf,.md" multiple hidden aria-label="选择学习资料" />
+      <div id="fileList" class="file-list"></div>
+    </main>
+    <template id="fileTemplate">
+      <article class="file-item">
+        <div class="file-header">
+          <div><h2 class="file-name"></h2><span class="file-size muted"></span></div>
+          <span class="status-badge" role="status">上传中</span>
+        </div>
+        <div class="progress-bar-container" role="progressbar" aria-label="导入节点进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress-bar"></div></div>
+        <p class="progress-text muted">正在上传文件…</p>
+        <ul class="node-list" aria-label="节点状态"></ul>
+        <p class="error-message" role="alert" hidden></p>
+        <p class="connection-message" role="status" hidden></p>
+        <details class="log-details" open>
+          <summary>运行日志 · <span class="log-count">0</span> 条</summary>
+          <div class="log-toolbar">
+            <label>级别 <select class="level-filter" aria-label="筛选日志级别"><option value="all">全部</option><option value="warning">警告和错误</option><option value="error">仅错误</option></select></label>
+            <label><input class="follow-logs" type="checkbox" checked />跟随最新日志</label>
+            <span class="truncation muted" hidden>仅保留最近 2000 条日志</span>
+          </div>
+          <ol class="log-list" aria-label="节点运行日志" tabindex="0"></ol>
+        </details>
+      </article>
+    </template>
+    <script>
+      const API_BASE = window.location.origin;
+      const fileInput = document.getElementById('fileInput');
+      const dropZone = document.getElementById('dropZone');
+      const fileList = document.getElementById('fileList');
+      const controllers = new Set();
+      const timers = new Set();
+      const NODE_NAMES = {
+        upload_file: '上传文件', entry: '检查文件', entry_node: '检查文件',
+        pdf_to_md_node: 'PDF 转 Markdown', md_image_node: 'Markdown 图片处理',
+        md_img_node: 'Markdown 图片处理', document_split_node: '文档切分',
+        document_spilt_node: '文档切分', item_name_recognition: '主体名称识别',
+        bge_embedding_chunks_node: '向量生成', import_milvus_node: '导入向量数据库',
+        knowledge_graph_node: '导入知识图谱',
+      };
+      const timeFormatter = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Shanghai', hour12: false });
+      dropZone.addEventListener('click', () => fileInput.click());
+      fileInput.addEventListener('change', () => { handleFiles(fileInput.files); fileInput.value = ''; });
+      dropZone.addEventListener('dragover', (event) => { event.preventDefault(); dropZone.classList.add('dragging'); });
+      dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragging'));
+      dropZone.addEventListener('drop', (event) => { event.preventDefault(); dropZone.classList.remove('dragging'); handleFiles(event.dataTransfer.files); });
+      window.addEventListener('pagehide', () => { controllers.forEach((controller) => controller.abort()); timers.forEach(clearTimeout); });
 
-<div class="container">
-    <h1>📄 知识库文件导入</h1>
-
-    <div class="upload-area" id="dropZone" onclick="document.getElementById('fileInput').click()">
-        <div class="upload-icon">☁️</div>
-        <div class="upload-text">点击或拖拽文件到此处 (PDF/MD)</div>
-        <input type="file" id="fileInput" class="file-input"  accept=".pdf,.md">
-    </div>
-
-    <div id="fileList" class="file-list">
-    </div>
-</div>
-
-<script>
-    const dropZone = document.getElementById('dropZone');
-    const fileInput = document.getElementById('fileInput');
-    const fileList = document.getElementById('fileList');
-
-    // 模拟后端API地址
-    const API_BASE = 'http://127.0.0.1:8000';
-
-    dropZone.addEventListener('dragover', (e) => {
-        e.preventDefault();
-        dropZone.style.borderColor = '#38bdf8';
-        dropZone.style.background = 'rgba(56, 189, 248, 0.1)';
-    });
-
-    dropZone.addEventListener('dragleave', (e) => {
-        e.preventDefault();
-        dropZone.style.borderColor = '';
-        dropZone.style.background = '';
-    });
-
-    dropZone.addEventListener('drop', (e) => {
-        e.preventDefault();
-        dropZone.style.borderColor = '';
-        dropZone.style.background = '';
-        handleFiles(e.dataTransfer.files);
-    });
-
-    fileInput.addEventListener('change', (e) => {
-        handleFiles(e.target.files);
-    });
-
-    function handleFiles(files) {
-        Array.from(files).forEach(uploadFile);
-    }
-
-    function updateProgressUI(wrapper, percentage) {
-        const bar = wrapper.querySelector('.progress-bar');
-        const text = wrapper.querySelector('.progress-text');
-
-        const safePercentage = Math.min(Math.max(percentage, 0), 100);
-
-        bar.style.width = safePercentage + '%';
-        text.textContent = Math.round(safePercentage) + '%';
-
-        if (safePercentage >= 100) {
-            bar.style.background = 'linear-gradient(90deg, #10b981, #34d399)';
-        } else if (safePercentage < 10) {
-            bar.style.background = 'linear-gradient(90deg, #f59e0b, #fbbf24)';
-        } else {
-            bar.style.background = 'linear-gradient(90deg, #3b82f6, #60a5fa)';
-        }
-    }
-
-    async function uploadFile(file) {
-        // === 核心逻辑优化：动态判断总节点数 ===
-        const isPDF = file.name.toLowerCase().endsWith('.pdf');
-        // PDF 需要 9 步（含上传），MD 跳过 pdf_to_md 需要 8 步
-        const totalNodes = isPDF ? 8 : 7;
-
-        const id = 'file-' + Math.random().toString(36).substr(2, 8);
-        const html = `
-            <div class="file-item" id="${id}">
-                <div class="file-info">
-                    <div class="file-header">
-                        <span class="file-name">${file.name}</span>
-                        <span class="file-size">${(file.size / 1024).toFixed(2)} KB</span>
-                    </div>
-                    <div class="progress-wrapper">
-                        <div class="progress-bar-container">
-                            <div class="progress-bar"></div>
-                        </div>
-                        <div class="progress-text">0%</div>
-                    </div>
-                    <details class="log-details" open>
-                        <summary>准备上传...</summary>
-                        <ul class="log-list"></ul>
-                    </details>
-                </div>
-                <div class="status-badge status-uploading">上传中...</div>
-            </div>
-        `;
-        fileList.insertAdjacentHTML('afterbegin', html);
-
-        const itemEl = document.getElementById(id);
-        const statusBadge = itemEl.querySelector('.status-badge');
-        const progressWrapper = itemEl.querySelector('.progress-wrapper');
-        const logListEl = itemEl.querySelector('.log-list');
-
-        const formData = new FormData();
-        formData.append('file', file);
-
+      function handleFiles(files) { Array.from(files).forEach(uploadFile); }
+      function schedule(callback, delay) {
+        const timer = setTimeout(() => { timers.delete(timer); callback(); }, delay);
+        timers.add(timer);
+      }
+      async function request(path, options = {}) {
+        const controller = new AbortController();
+        controllers.add(controller);
+        const timeout = setTimeout(() => controller.abort(), 120000);
         try {
-            progressWrapper.style.display = 'block';
-
-            // 使用动态的 totalNodes 计算基础上传进度
-            const uploadPercentage = (1 / totalNodes) * 100;
-            updateProgressUI(progressWrapper, Math.min(uploadPercentage, 10));
-
-            const initialLog = document.createElement('li');
-            initialLog.textContent = "开始上传文件...";
-            initialLog.className = "log-running";
-            logListEl.appendChild(initialLog);
-
-            const response = await fetch(`${API_BASE}/upload`, {
-                method: 'POST',
-                body: formData
-            });
-
-            if (!response.ok) throw new Error('Upload failed');
-
-            const result = await response.json();
-            const taskId = result.task_id;
-
-            updateProgressUI(progressWrapper, uploadPercentage);
-            statusBadge.textContent = '处理中';
-            statusBadge.className = 'status-badge status-processing';
-
-            // 把专属的 totalNodes 传给轮询函数
-            pollStatus(taskId, itemEl, totalNodes);
-
+          const response = await fetch(`${API_BASE}${path}`, { ...options, signal: controller.signal });
+          const body = await response.json();
+          if (!response.ok) {
+            const error = new Error(typeof body.detail === 'string' ? body.detail : '请求失败，请重试');
+            error.status = response.status;
+            throw error;
+          }
+          return body;
+        } finally { clearTimeout(timeout); controllers.delete(controller); }
+      }
+      function badge(item, text, status) {
+        const element = item.querySelector('.status-badge');
+        element.textContent = text;
+        element.className = `status-badge status-${status}`;
+      }
+      function showError(item, message) {
+        const element = item.querySelector('.error-message');
+        element.textContent = message;
+        element.hidden = false;
+        item.querySelector('details').open = true;
+      }
+      function progress(item, done, running, total, status) {
+        const percentage = status === 'completed' ? 100 : Math.min(99, Math.round(done.length / total * 100));
+        item.querySelector('.progress-bar').style.width = `${percentage}%`;
+        item.querySelector('[role="progressbar"]').setAttribute('aria-valuenow', percentage);
+        item.querySelector('.progress-text').textContent = `已完成 ${done.length} / ${total} 个节点${running.length ? ` · 当前：${running.join('、')}` : ''}`;
+        const nodes = item.querySelector('.node-list');
+        nodes.replaceChildren();
+        for (const [names, className, prefix] of [[done, 'node-done', '✓'], [running, status === 'failed' ? 'node-failed' : 'node-running', status === 'failed' ? '×' : '进行中']]) {
+          for (const name of names) {
+            const row = document.createElement('li');
+            row.className = className;
+            row.textContent = `${prefix} ${name}`;
+            nodes.appendChild(row);
+          }
+        }
+      }
+      function appendLogs(state, entries) {
+        const list = state.item.querySelector('.log-list');
+        const filter = state.item.querySelector('.level-filter').value;
+        const follow = state.item.querySelector('.follow-logs');
+        for (const entry of entries) {
+          if (!Number.isInteger(entry.id) || entry.id <= state.cursor) continue;
+          const row = document.createElement('li');
+          const level = String(entry.level || 'INFO').toUpperCase();
+          row.className = level === 'WARNING' ? 'log-warning' : ['ERROR', 'CRITICAL'].includes(level) ? 'log-error' : 'log-info';
+          row.dataset.level = row.className;
+          const time = document.createElement('time');
+          time.className = 'log-time';
+          const timestamp = new Date(entry.timestamp);
+          time.textContent = Number.isNaN(timestamp.getTime()) ? '--:--:--' : timeFormatter.format(timestamp);
+          time.dateTime = entry.timestamp || '';
+          const tag = document.createElement('span'); tag.className = 'log-level'; tag.textContent = level;
+          const message = document.createElement('span'); message.className = 'log-message';
+          if (entry.node) {
+            const node = document.createElement('span'); node.className = 'log-node';
+            node.textContent = `[${NODE_NAMES[entry.node] || entry.node}] `;
+            message.appendChild(node);
+          }
+          message.appendChild(document.createTextNode(String(entry.message || '')));
+          row.append(time, tag, message);
+          row.hidden = !matchesFilter(row, filter);
+          list.appendChild(row);
+          state.cursor = entry.id;
+          state.count++;
+          while (list.children.length > 2000) { list.firstElementChild.remove(); state.item.querySelector('.truncation').hidden = false; }
+        }
+        state.item.querySelector('.log-count').textContent = state.count;
+        if (follow.checked) list.scrollTop = list.scrollHeight;
+      }
+      function matchesFilter(row, filter) {
+        return filter === 'all' || row.dataset.level === 'log-error' || (filter === 'warning' && row.dataset.level === 'log-warning');
+      }
+      async function uploadFile(file) {
+        const item = document.getElementById('fileTemplate').content.firstElementChild.cloneNode(true);
+        item.querySelector('.file-name').textContent = file.name;
+        item.querySelector('.file-size').textContent = `${(file.size / 1024).toFixed(1)} KB`;
+        fileList.prepend(item);
+        const state = { item, cursor: 0, count: 0, retries: 0, total: /\.pdf$/i.test(file.name) ? 9 : 8 };
+        const list = item.querySelector('.log-list');
+        const follow = item.querySelector('.follow-logs');
+        list.addEventListener('scroll', () => { if (list.scrollHeight - list.scrollTop - list.clientHeight > 40) follow.checked = false; });
+        follow.addEventListener('change', () => { if (follow.checked) list.scrollTop = list.scrollHeight; });
+        item.querySelector('.level-filter').addEventListener('change', (event) => {
+          for (const row of list.children) row.hidden = !matchesFilter(row, event.target.value);
+        });
+        try {
+          if (!/\.(pdf|md)$/i.test(file.name)) throw new Error('请选择 PDF 或 Markdown 文件');
+          const form = new FormData(); form.append('file', file);
+          const result = await request('/upload', { method: 'POST', body: form });
+          if (typeof result.task_id !== 'string' || !result.task_id) throw new Error('服务未返回有效的导入任务');
+          state.taskId = result.task_id;
+          badge(item, '处理中', 'processing');
+          pollStatus(state);
+        } catch (error) { badge(item, '上传失败', 'error'); showError(item, error.message || '上传失败，请重试'); }
+      }
+      async function pollStatus(state) {
+        const { item } = state;
+        const notice = item.querySelector('.connection-message');
+        try {
+          const data = await request(`/status/${encodeURIComponent(state.taskId)}?after=${state.cursor}`);
+          const done = Array.isArray(data.done_list) ? data.done_list : [];
+          const running = Array.isArray(data.running_list) ? data.running_list : [];
+          appendLogs(state, Array.isArray(data.logs) ? data.logs : []);
+          if (Number.isInteger(data.log_cursor)) state.cursor = Math.max(state.cursor, data.log_cursor);
+          if (data.logs_truncated) item.querySelector('.truncation').hidden = false;
+          state.retries = 0; notice.hidden = true;
+          progress(item, done, running, state.total, data.status);
+          if (data.status === 'completed') badge(item, '已完成', 'completed');
+          else if (data.status === 'failed') { badge(item, '导入失败', 'error'); showError(item, data.error || '工作流执行失败，请查看节点日志'); }
+          if (data.has_more_logs) schedule(() => pollStatus(state), 0);
+          else if (!['completed', 'failed'].includes(data.status)) schedule(() => pollStatus(state), 1000);
         } catch (error) {
-            console.error(error);
-            statusBadge.textContent = '上传失败';
-            statusBadge.className = 'status-badge status-error';
-            updateProgressUI(progressWrapper, 0);
-
-            const errLog = document.createElement('li');
-            errLog.textContent = "❌ 网络请求失败或服务器异常";
-            errLog.style.color = "#ef4444";
-            logListEl.appendChild(errLog);
+          if (error.status === 404) { badge(item, '任务失效', 'error'); showError(item, error.message); return; }
+          notice.hidden = false;
+          notice.textContent = '暂时无法读取日志，正在重连。导入任务会继续运行。';
+          state.retries++;
+          schedule(() => pollStatus(state), Math.min(15000, 1000 * 2 ** Math.min(state.retries, 4)));
         }
-    }
-
-    function normalizeLogText(text) {
-        if (typeof text !== 'string') return String(text);
-        return text;
-    }
-
-    // 接收 totalNodes 参数计算最终百分比和渲染文案
-    function renderLogsAndCalculateProgress(itemEl, doneList, runningList, totalNodes) {
-        const logSummary = itemEl.querySelector('.log-details summary');
-        const logListEl = itemEl.querySelector('.log-list');
-
-        const done = Array.isArray(doneList) ? doneList : [];
-        const running = Array.isArray(runningList) ? runningList : [];
-
-        // === 🚨 修复核心：调整进度计算逻辑 ===
-        // 1. 直接使用 done.length，去掉多余的 +1
-        let currentPercentage = (done.length / totalNodes) * 100;
-
-        // 2. 平滑处理：如果有节点在运行，加半步的进度
-        if (running.length > 0) {
-            currentPercentage += (0.5 / totalNodes) * 100;
-        }
-
-        // 3. 进度条“锁死”机制：只要还没最终完成，最高只能显示 99%
-        if (currentPercentage >= 100) {
-            currentPercentage = 95;
-        }
-        // =====================================
-
-        // 更新日志文案
-        logSummary.textContent = `📋 运行日志 (已完成: ${done.length}, 进行中: ${running.length}, 共 ${totalNodes} 步)`;
-
-        logListEl.innerHTML = '';
-
-        const uploadLog = document.createElement('li');
-        // uploadLog.textContent = "文件上传已完成";
-        uploadLog.className = "log-done";
-        logListEl.appendChild(uploadLog);
-
-        for (const item of done) {
-            // 过滤掉后端可能返回的 upload_file，防止和上面写死的那行日志重复
-            if (item === 'upload_file') continue;
-
-            const li = document.createElement('li');
-            li.textContent = `${normalizeLogText(item)} 节点执行完成`;
-            li.className = 'log-done';
-            logListEl.appendChild(li);
-        }
-
-        for (const item of running) {
-            const li = document.createElement('li');
-            li.textContent = `正在处理 ${normalizeLogText(item)} 节点...`;
-            li.className = 'log-running';
-            logListEl.appendChild(li);
-        }
-
-        logListEl.scrollTop = logListEl.scrollHeight;
-
-        return currentPercentage;
-    }
-
-    function pollStatus(taskId, itemEl, totalNodes) {
-        const statusBadge = itemEl.querySelector('.status-badge');
-        const progressWrapper = itemEl.querySelector('.progress-wrapper');
-        const logDetails = itemEl.querySelector('.log-details');
-
-        const interval = setInterval(async () => {
-            try {
-                const res = await fetch(`${API_BASE}/status/${taskId}`);
-                if (!res.ok) throw new Error('Status request failed');
-
-                const data = await res.json();
-
-                // 传入 totalNodes 继续计算
-                const calculatedPercentage = renderLogsAndCalculateProgress(itemEl, data.done_list, data.running_list, totalNodes);
-
-                if (data.status === 'completed') {
-                    statusBadge.textContent = '已完成';
-                    statusBadge.className = 'status-badge status-completed';
-                    updateProgressUI(progressWrapper, 100);
-
-                    setTimeout(() => {
-                        logDetails.open = false;
-                    }, 1000);
-                    clearInterval(interval);
-                } else if (data.status === 'processing') {
-                    updateProgressUI(progressWrapper, calculatedPercentage);
-                } else if (data.status === 'failed') {
-                    statusBadge.textContent = '失败';
-                    statusBadge.className = 'status-badge status-error';
-
-                    const logListEl = itemEl.querySelector('.log-list');
-                    const errLog = document.createElement('li');
-                    errLog.textContent = "❌ 工作流执行失败中止";
-                    errLog.style.color = "#ef4444";
-                    logListEl.appendChild(errLog);
-
-                    clearInterval(interval);
-                }
-            } catch (e) {
-                console.error('Polling error', e);
-            }
-        }, 1500);
-    }
-</script>
-
-</body>
+      }
+    </script>
+  </body>
 </html>

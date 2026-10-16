@@ -1,4 +1,5 @@
 from knowledge.core.env import load_project_env
+from knowledge.core.tracing import graph_trace_config
 
 from knowledge.processor.import_process.main_graph import kb_import__graph_app
 from knowledge.processor.import_process.state import ImportGraphState, create_default_state
@@ -7,6 +8,7 @@ load_project_env()
 
 import os.path,uuid
 import shutil
+import logging
 from datetime import datetime
 from fastapi import UploadFile, HTTPException
 
@@ -14,6 +16,11 @@ from fastapi import UploadFile, HTTPException
 from knowledge.core.paths import get_local_base_dir
 from knowledge.services.task_service import TaskService
 from knowledge.utils.minio_util import get_minio_client
+from knowledge.utils.import_log_util import import_log_context, append_import_log
+from knowledge.utils.task_util import set_task_result
+
+logger = logging.getLogger('import.upload_file')
+logger.setLevel(logging.INFO)
 
 
 class ImportFileService:
@@ -95,19 +102,29 @@ class ImportFileService:
         #3.构建文件的最终归属目录
         file_dir = os.path.join(data_dir, task_id)
 
-        self._task_service.mark_node_running(task_id, "upload_file")
-        #4.将接收到的文件上传本地
-        import_file_path = self.save_upload_file_to_local(file, file_dir)
-
-        #5.将接收到的文件上传minio
-        # 5. 将本地磁盘的上传文件同步minio中
-        self.save_upload_file_to_minio(import_file_path,file)
-        self._task_service.mark_node_done(task_id, "upload_file")
+        with import_log_context(task_id, 'upload_file'):
+            self._task_service.update_task_status(task_id, 'processing')
+            self._task_service.mark_node_running(task_id, "upload_file")
+            logger.info('开始上传文件：%s', file.filename)
+            try:
+                import_file_path = self.save_upload_file_to_local(file, file_dir)
+                logger.info('文件已保存到本地，正在上传到 MinIO')
+                self.save_upload_file_to_minio(import_file_path,file)
+                self._task_service.mark_node_done(task_id, "upload_file")
+                logger.info('文件上传完成')
+            except Exception as exc:
+                logger.error('文件上传失败：%s', exc)
+                self._task_service.update_task_status(task_id, 'failed')
+                raise
 
         #6.构建返回值
         return task_id, file_dir, import_file_path
 
-    def run_import_graph(self, task_id: str, file_dir: str, import_file_path):
+    def run_import_graph(self, task_id: str, file_dir: str, import_file_path, user_id: str = '', kb_id: str = ''):
+        with import_log_context(task_id):
+            return self._run_import_graph(task_id, file_dir, import_file_path, user_id=user_id, kb_id=kb_id)
+
+    def _run_import_graph(self, task_id: str, file_dir: str, import_file_path, user_id: str = '', kb_id: str = ''):
         """
         运行导入graph的流程
         Args:
@@ -121,20 +138,26 @@ class ImportFileService:
 
         #1.标记任务开始处理
         self._task_service.update_task_status(task_id,"processing")
+        append_import_log(task_id, '', '开始执行学习资料导入流程')
         #2.构建LangGraph 初始状态
         global_graph_init_status = create_default_state(
-            task_id=task_id, source_type='document',
+            task_id=task_id, source_type='document', user_id=user_id, kb_id=kb_id,
             file_dir=file_dir, import_file_path=import_file_path,
         )
         try:
             #3. 流式执行整个导入流水线
-            for event in kb_import__graph_app.stream(global_graph_init_status):
+            for event in kb_import__graph_app.stream(
+                global_graph_init_status, config=graph_trace_config("document-import", task_id),
+            ):
                 for key, value in event.items():
                     print(f"[{task_id}] Completed Node: {key}")
 
             #4.标记任务完成
+            append_import_log(task_id, '', '学习资料导入完成')
             self._task_service.update_task_status(task_id, 'completed')
         except Exception as e:
+            set_task_result(task_id, 'error', str(e))
+            append_import_log(task_id, '', f'导入失败：{e}', 'ERROR')
             self._task_service.update_task_status(task_id, "failed")
             print(f"[{task_id}] Error: {e}")
 
@@ -149,7 +172,9 @@ class ImportFileService:
 
         #2.执行错题分支并更新任务状态
         try:
-            result = kb_import__graph_app.invoke(state)
+            result = kb_import__graph_app.invoke(
+                state, config=graph_trace_config("wrong-entry-import", task_id),
+            )
             self._task_service.update_task_status(task_id, 'completed')
             return result
         except Exception:

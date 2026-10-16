@@ -28,6 +28,16 @@ class PdfToMDNode(BaseNode):
         #1.对参数进行校验
         # 1. 对参数校验
         import_file_path,file_dir_path = self._validate_state_inputs_path(state)
+        if state.get('persistent_document'):
+            from knowledge.services.pdf_question_import import run_mineru, validate_pdf
+            validate_pdf(import_file_path)
+            from knowledge.services.document_library_service import check_import_cancelled
+            artifact = run_mineru(import_file_path, file_dir_path / 'mineru', cancel_check=check_import_cancelled)
+            markdown = artifact.with_name(import_file_path.stem + '.md')
+            if not markdown.is_file():
+                raise PdfConversionError('MinerU 未生成 Markdown')
+            state['md_path'] = str(markdown)
+            return state
         
         #2.利用MinerU解析pdf为md
         # 2. 利用MinerU工具解析pdf成为md

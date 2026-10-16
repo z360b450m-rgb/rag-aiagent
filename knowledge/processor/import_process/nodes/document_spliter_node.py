@@ -35,6 +35,10 @@ class DocumentSplitNode(BaseNode):
         for chunk in chunks:
             chunk['source_type'] = 'document'
             chunk['user_id'] = state.get('user_id', '')
+            chunk['kb_id'] = state.get('kb_id', '')
+            if state.get('persistent_document'):
+                chunk['storage_prefix'] = state['storage_prefix']
+                chunk['source_object'] = state['source_object']
 
         #5.更新state['chunks']
         # 5. 更新state:chunks

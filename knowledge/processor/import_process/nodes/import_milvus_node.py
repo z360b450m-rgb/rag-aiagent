@@ -187,7 +187,7 @@ class ImportMilvusNode(BaseNode):
         #3,判断milvus客户端
         # 3. 判断milvus客户端
         if milvus_client is None:
-            if state.get('source_type') == 'wrong_entry':
+            if state.get('source_type') == 'wrong_entry' or state.get('persistent_document'):
                 raise MilvusError('Milvus服务不可用，错题索引未完成', self.name)
             return state
 
@@ -206,6 +206,10 @@ class ImportMilvusNode(BaseNode):
         inserter = _MilvusInserter(client=milvus_client, collection_name= collection)
 
         final_chunks = inserter.insert(chunks=validated_chunks)
+        if state.get('persistent_document'):
+            if len(final_chunks) != len(state['chunks']):
+                raise MilvusError('资料切片未完整写入', self.name)
+            milvus_client.flush(collection_name=collection)
 
         # 错题重新同步时只清理同一用户、同一道题的旧切片
         if state.get('source_type') == 'wrong_entry':

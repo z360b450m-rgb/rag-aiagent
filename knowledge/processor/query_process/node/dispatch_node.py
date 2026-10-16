@@ -21,7 +21,11 @@ class DispatchNode(BaseNode):
         #2.1已有澄清或范围提示时，直接进入统一输出
         if state.get('answer'):
             state['route'] = 'clarify'
-        #2.2数量、趋势和业务列表进入统计节点
+        #2.2复习计划和基于错题的知识点学习进入专用分支
+        elif plan['action'] in ('review_plan', 'learn') and plan['target'] == 'wrong_entry':
+            state['route'] = 'review'
+            state['search_scope'] = 'wrong_entry'
+        #2.3数量、趋势和业务列表进入统计节点
         elif plan['action'] in ('statistics', 'list'):
             state['route'] = 'stats'
         #2.3错题和资料查询进入RAG，并设置检索集合范围

@@ -94,7 +94,7 @@ class WrongEntryTests(unittest.TestCase):
 class ImportGraphTests(unittest.TestCase):
     setUp = WrongEntryTests.setUp
 
-    def test_wrong_entry_path_skips_file_product_and_graph_nodes(self):
+    def test_wrong_entry_path_uses_dedicated_semantic_nodes(self):
         steps = []
 
         def embed(state):
@@ -113,11 +113,16 @@ class ImportGraphTests(unittest.TestCase):
                          for node in (main_graph.PdfToMDNode, main_graph.MarkDownImageNode,
                                       main_graph.DocumentSplitNode, main_graph.ItemNameRecognitionNode,
                                       main_graph.KnowLedgeGraphNode)]
-            stack.enter_context(patch.object(main_graph.BgeEmbeddingChunksNode, 'process', side_effect=embed))
-            stack.enter_context(patch.object(main_graph.ImportMilvusNode, 'process', side_effect=store))
+            stack.enter_context(patch.object(main_graph.WrongEntrySemanticNode, 'process', side_effect=lambda s: s))
+            stack.enter_context(patch.object(main_graph.WrongEntryViewsNode, 'process', side_effect=lambda s: s))
+            def semantic_embed(state):
+                steps.append('embedding')
+                return state
+            stack.enter_context(patch.object(main_graph.WrongEntryEmbedNode, 'process', side_effect=semantic_embed))
+            stack.enter_context(patch.object(main_graph.WrongEntryPublishNode, 'process', side_effect=store))
             result = main_graph.run_wrong_entry_graph('user-1', [self.entry])
         self.assertEqual(steps, ['embedding', 'storage'])
-        self.assertEqual(result['chunks'][0]['source_type'], 'wrong_entry')
+        self.assertEqual(result['source_type'], 'wrong_entry')
         for node in forbidden:
             node.assert_not_called()
 

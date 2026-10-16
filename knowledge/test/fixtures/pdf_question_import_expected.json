@@ -1,0 +1,59 @@
+{
+  "fixture_kind": "human_verified_structure_expectations",
+  "description": "人工逐页核对的期望结构，不是 MinerU 自动分组结果；原 PDF 不随该文件复制进测试目录。",
+  "documents": [
+    {
+      "source_filename": "公务员行测-国考-行政执法类错题下载5题.pdf",
+      "page_count": 4,
+      "question_count": 5,
+      "groups": [],
+      "questions": [
+        {"source_number": "1", "pages": [2], "group_key": null, "figure_pages": [2], "option_keys": ["A", "B", "C", "D"]},
+        {"source_number": "2", "pages": [2], "group_key": null, "figure_pages": [2], "option_keys": ["A", "B", "C", "D"]},
+        {"source_number": "3", "pages": [2], "group_key": null, "figure_pages": [2], "option_keys": ["A", "B", "C", "D"]},
+        {"source_number": "4", "pages": [2, 3], "group_key": null, "figure_pages": [3], "option_keys": ["A", "B", "C", "D"]},
+        {"source_number": "5", "pages": [3], "group_key": null, "figure_pages": [3], "option_keys": ["A", "B", "C", "D"]}
+      ],
+      "checks": ["跨页第4题完整", "各题主图及图形选项可读", "重复通用题干不构成共享材料"]
+    },
+    {
+      "source_filename": "公务员行测-国考-行政执法类错题下载3题.pdf",
+      "page_count": 3,
+      "question_count": 3,
+      "groups": [],
+      "questions": [
+        {"source_number": "1", "pages": [2], "group_key": null, "figure_pages": [], "option_keys": ["A", "B", "C", "D"]},
+        {"source_number": "2", "pages": [2], "group_key": null, "figure_pages": [], "option_keys": ["A", "B", "C", "D"]},
+        {"source_number": "3", "pages": [2], "group_key": null, "figure_pages": [], "option_keys": ["A", "B", "C", "D"]}
+      ],
+      "checks": ["同主题的文字题保持独立", "第3题的不正确限定词原样保留", "横排和竖排选项均完整"]
+    },
+    {
+      "source_filename": "行测-国考-行政执法类错题下载5题.pdf",
+      "page_count": 4,
+      "question_count": 5,
+      "groups": [
+        {"group_key": "material-1", "heading": "（一）", "material_pages": [2], "question_numbers": ["1", "2", "3"], "material_kind": "chart"},
+        {"group_key": "material-2", "heading": "（二）", "material_pages": [2], "question_numbers": ["4", "5"], "material_kind": "chart"}
+      ],
+      "questions": [
+        {"source_number": "1", "pages": [2], "group_key": "material-1", "figure_pages": [], "option_keys": ["A", "B", "C", "D"]},
+        {"source_number": "2", "pages": [2], "group_key": "material-1", "figure_pages": [], "option_keys": ["A", "B", "C", "D"]},
+        {"source_number": "3", "pages": [2], "group_key": "material-1", "figure_pages": [], "option_keys": ["A", "B", "C", "D"]},
+        {"source_number": "4", "pages": [2], "group_key": "material-2", "figure_pages": [], "option_keys": ["A", "B", "C", "D"]},
+        {"source_number": "5", "pages": [3], "group_key": "material-2", "figure_pages": [3], "option_keys": ["A", "B", "C", "D"]}
+      ],
+      "checks": ["两份公共图表分别关联3题和2题", "第5题同时保留前页公共材料和本题趋势图", "第5题图中第1年到第4年的轴标签不能因裁切而丢失", "环比/同比序列及左右坐标轴不混淆"]
+    }
+  ],
+  "global_expectations": {
+    "total_question_count": 13,
+    "total_shared_material_group_count": 2,
+    "source_student_answer_available": false,
+    "source_correct_answer_available": false,
+    "source_explanation_available": false,
+    "initial_review_count": 0,
+    "review_logs_created_by_import": 0,
+    "cover_footer_promotion_qr_imported_as_question_content": false
+  }
+}

@@ -9,4 +9,8 @@ ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 
 def load_project_env() -> bool:
     # 自动查找 .env 在调试器或不同启动目录下可能找不到 knowledge/.env。
-    return load_dotenv(dotenv_path=ENV_FILE, override=False, encoding="utf-8-sig")
+    loaded = load_dotenv(dotenv_path=ENV_FILE, override=False, encoding="utf-8-sig")
+    from knowledge.core.tracing import configure_tracing
+
+    configure_tracing()
+    return loaded

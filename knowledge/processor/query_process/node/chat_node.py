@@ -13,7 +13,8 @@ class ChatNode(BaseNode):
     def process(self, state: QueryGraphState) -> QueryGraphState:
         """读取当前问题和已有历史，更新 prompt 后返回完整状态。"""
         # 1. 校验当前问题与历史对话。
-        query = state.get("original_query")
+        #1.1确认或选择后的完整问题已经由前置节点恢复
+        query = state.get('rewritten_query') or state.get("original_query")
         if not isinstance(query, str) or not query.strip():
             raise StateFieldError(
                 node_name=self.name, field_name="original_query", expected_type=str,

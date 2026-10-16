@@ -1,7 +1,8 @@
 import os.path
+from uuid import UUID
 
 import uvicorn
-from fastapi import FastAPI, File, UploadFile, Depends, BackgroundTasks
+from fastapi import FastAPI, File, Form, Header, UploadFile, Depends, BackgroundTasks, Query, HTTPException
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -24,6 +25,7 @@ def create_app() -> FastAPI:
     """
     # 1. 实例化FastAPI实例
     app = FastAPI(description="知识库导入")
+    setup_logging()
 
     # 2. 跨域配置（顺便配上:当前项目不会出现）---浏览器会出现
     app.add_middleware(
@@ -58,13 +60,19 @@ def register_router(app: FastAPI):
 
     # 2. 上传请求
     @app.post("/upload", response_model=UploadResponse)
-    async def upload_file_endpoint(background_tasks: BackgroundTasks, file: UploadFile = File(...),
-                                   service: ImportFileService = Depends(get_import_file_service)):
+    def upload_file_endpoint(background_tasks: BackgroundTasks, file: UploadFile = File(...),
+                            service: ImportFileService = Depends(get_import_file_service),
+                            kb_id: UUID | None = Form(default=None), authorization: str = Header(default='')):
+        owner = ''
+        if kb_id is not None or authorization:
+            from knowledge.api.notebook_index_router import verified_owner
+            owner = verified_owner(authorization)
         # 1. 上传文件（本地/minio）
         task_id, file_dir, import_file_path = service.process_upload_file(file)
 
         # 2. 运行后台任务（跑graph的整个流程）
-        background_tasks.add_task(service.run_import_graph, task_id, file_dir, import_file_path)
+        background_tasks.add_task(service.run_import_graph, task_id, file_dir, import_file_path,
+                                  user_id=owner, kb_id=str(kb_id) if kb_id else '')
 
         # 3. 返回
         return UploadResponse(message="文件上传成功", task_id=task_id)
@@ -73,12 +81,15 @@ def register_router(app: FastAPI):
 
 
     @app.get("/status/{task_id}", response_model=TaskStatusResponse)
-    async def get_status_endpoint(task_id:str,task_service:TaskService=Depends(get_task_service)):
+    def get_status_endpoint(task_id:str, after: int = Query(default=0, ge=0),
+                            task_service:TaskService=Depends(get_task_service)):
         """
         根据任务id 查询任务的状态
         Returns:
         """
-        task_info = task_service.get_task_info(task_id)
+        task_info = task_service.get_task_info(task_id, after)
+        if not task_info['status']:
+            raise HTTPException(404, '导入任务不存在或服务已重启，请重新导入')
         return TaskStatusResponse(**task_info)
 
 

@@ -12,6 +12,7 @@ uvicorn
 langchain-openai
 langchain-community
 langgraph
+langsmith>=0.12.4
 grandalf
 pymilvus[milvus_lite]
 pymilvus[model]

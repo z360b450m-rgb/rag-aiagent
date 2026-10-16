@@ -1,5 +1,6 @@
 import json, time, re, logging
 from concurrent.futures import ThreadPoolExecutor,as_completed
+from contextvars import copy_context
 import  threading
 from json import JSONDecodeError
 from typing import Dict, List, Any, Tuple, Set, Optional
@@ -15,6 +16,7 @@ from knowledge.utils.milvus_util import get_milvus_client
 from knowledge.utils.neo4j_util import get_neo4j_driver
 from knowledge.utils.llm_client_util import get_llm_client
 from knowledge.utils.bge_m3_embedding_util import get_bge_m3_embedding_model
+from knowledge.services.document_library_service import check_import_cancelled, DocumentImportCancelled
 
 
 # ------------------------------------------
@@ -156,8 +158,7 @@ class _Neo4jGraphWriter:
 
         """
         # 1. 判断实体是否存在
-        if not entities:
-            raise ValueError("参数校验失败，实体列表为空")
+        # 合法的空实体结果仍保存 Chunk，目录、封面或纯图片不应导致整份资料失败。
 
         # 2.  判断驱动
         if not driver:
@@ -206,6 +207,17 @@ class _Neo4jGraphWriter:
 
     def _session(self, driver):
         return driver.session(database=self._database)
+
+    def completed_chunks(self, driver, item_name):
+        with self._session(driver) as session:
+            rows = session.run('MATCH (c:Chunk {item_name:$scope}) RETURN c.id AS id', scope=item_name)
+            return {str(row['id']) for row in rows}
+
+    def counts(self, driver, item_name):
+        with self._session(driver) as session:
+            entities = session.run('MATCH (n:Entity {item_name:$scope}) RETURN count(n) AS total', scope=item_name).single()['total']
+            relations = session.run('MATCH (a:Entity {item_name:$scope})-[r]->(b:Entity {item_name:$scope}) RETURN count(r) AS total', scope=item_name).single()['total']
+        return entities, relations
 
 
 class _MilvusEntityWriter:
@@ -270,6 +282,7 @@ class _MilvusEntityWriter:
             raise MilvusError("构建 Milvus 记录为空")
 
         # 7. 写入 Milvus
+        check_import_cancelled()
         try:
             milvus_client.insert(collection_name=self.collection_name, data=records)
             self.logger.info(f"Milvus 写入 {len(records)} 条实体向量")
@@ -335,7 +348,7 @@ class _MilvusEntityWriter:
         sparse_matrix = embedded_result.get("sparse")
 
         # 3. 校验向量是否存在
-        if not dense_vector_list or sparse_matrix is None:
+        if dense_vector_list is None or len(dense_vector_list) == 0 or sparse_matrix is None:
             raise ValueError("参数校验失败，向量不存在")
 
         # 4. 获取对应块的部分内容作为上下文
@@ -382,6 +395,7 @@ class KnowLedgeGraphNode(BaseNode):
         self._neo4j_writer = _Neo4jGraphWriter(self.config.neo4j_database)
 
     def process(self, state: ImportGraphState) -> ImportGraphState:
+        check_import_cancelled()
 
         # 1. 参数校验
         validated_chunks, item_name = self._validate_get_inputs(state)
@@ -395,15 +409,34 @@ class KnowLedgeGraphNode(BaseNode):
         neo4j_driver = get_neo4j_driver()
 
         # 4. 删除已经存在的数据（3.1 删除milvus中存储实体名字的记录（delete:item_name）：幂等性保证 3.2 删除neo4j的整个库下的所有节点以及关系）
-        self._clean_exist_double_data(milvus_client, neo4j_driver, item_name)
+        if state.get('resume_graph'):
+            completed = self._neo4j_writer.completed_chunks(neo4j_driver, item_name)
+            pending = [chunk for chunk in validated_chunks if str(chunk['chunk_id']) not in completed]
+            stats.processed_chunks = len(validated_chunks) - len(pending)
+            validated_chunks = pending
+        else:
+            self._clean_exist_double_data(milvus_client, neo4j_driver, item_name)
 
         # 5. 批量处理（串行版本）
         # self._process_all_chunks_v1(stats, validated_chunks, milvus_client, neo4j_driver)
         # 5. 批量处理（多线程版本）
-        self._process_chunks_concurrently(stats, validated_chunks, milvus_client, neo4j_driver)
+        if state.get('persistent_document'):
+            from knowledge.services.document_library_service import record_graph_progress
+            progress = lambda: record_graph_progress(state['user_id'], state['kb_id'], stats)
+            self._process_chunks_concurrently(stats, validated_chunks, milvus_client, neo4j_driver, progress=progress)
+        else:
+            self._process_chunks_concurrently(stats, validated_chunks, milvus_client, neo4j_driver)
 
         # 6. 简单的日志观察
         self.logger.info(stats.summary())
+        if state.get('persistent_document') and stats.failed_chunks:
+            raise Neo4jError(f'图谱构建未完成：{stats.failed_chunks} 个切片失败')
+        state['graph_stats'] = {'entities': stats.total_entities, 'relations': stats.total_relations}
+        if state.get('persistent_document'):
+            milvus_client.flush(collection_name=self.config.entity_name_collection)
+            entities, relations = self._neo4j_writer.counts(neo4j_driver, item_name)
+            state['graph_stats'] = {'entities': entities, 'relations': relations}
+        return state
 
     def _clean_exist_double_data(self, milvus_client: MilvusClient, neo4j_driver,
                                  item_name: str):
@@ -474,9 +507,11 @@ class KnowLedgeGraphNode(BaseNode):
                               neo4j_driver) -> Tuple[int, int]:
 
         llm_start = time.time()
+        check_import_cancelled()
         thread_name = threading.current_thread().name #  获取线程名
         # 1. 调用模型提取chunk的实体、关系
         llm_response = self._extract_graph_with_retry(content)
+        check_import_cancelled()
         llm_cost = time.time() - llm_start
 
         # 2. 解析并且清洗数据
@@ -490,11 +525,13 @@ class KnowLedgeGraphNode(BaseNode):
         # 3. 写入
         # 3.1 将清洗后的实体名字（可能是多个）存储到milvus
         milvus_start = time.time()
-        self._milvus_writer.insert(milvus_client, final_entities, chunk_id, content, item_name)
+        if final_entities:
+            self._milvus_writer.insert(milvus_client, final_entities, chunk_id, content, item_name)
         milvus_cost = time.time() - milvus_start
 
         # 3.2 将清洗后的实体以及关系类型都存储到neo4j
         neo4j_start = time.time()
+        check_import_cancelled()
         self._neo4j_writer.insert(neo4j_driver, final_entities, final_relations, chunk_id, item_name)
         neo4j_cost = time.time() - neo4j_start
 
@@ -512,7 +549,7 @@ class KnowLedgeGraphNode(BaseNode):
     def _extract_graph_with_retry(self, content: str) -> str:
 
         # 1. 获取LLM客户端
-        llm_client = get_llm_client()
+        llm_client = get_llm_client(response_format=True, timeout_seconds=60, max_retries=0)
         if llm_client is None:
             raise ValueError(f"LLM客户端初始化失败")
 
@@ -522,6 +559,7 @@ class KnowLedgeGraphNode(BaseNode):
         # 2.循环重试3次
         # TODO :将失败的异常原因给到模型
         for attempt in range(1, MAX_COUNT + 1):
+            check_import_cancelled()
             try:
                 # 2.1 调用模型
                 llm_response = llm_client.invoke([
@@ -533,6 +571,7 @@ class KnowLedgeGraphNode(BaseNode):
 
                 # 2.3 有内容
                 if result:
+                    self._parse_and_clean(result)
                     return result
             except Exception as e:
                 last_error = e
@@ -541,12 +580,12 @@ class KnowLedgeGraphNode(BaseNode):
                 if attempt < MAX_COUNT:
                     # 睡一会：间隔[固定间隔/指数退避]
                     delay = 0.5 * (2 ** (attempt - 1))
-                    self.logger.warning(f"开始第{attempt}次重试，间隔：{delay:1.f}s")
+                    self.logger.warning(f"开始第{attempt}次重试，间隔：{delay:.1f}s")
                     time.sleep(delay)
         self.logger.error(f"已经进行了{MAX_COUNT}次重试，都失败原因：{str(last_error)}")
 
         # 3. 最终兜底
-        return ""
+        raise ValueError('图谱抽取重试后仍未获得合法结果') from last_error
 
     def _parse_and_clean(self, llm_response: str) -> Dict[str, Any]:
         """
@@ -577,8 +616,12 @@ class KnowLedgeGraphNode(BaseNode):
         # 3. 反序列化
         try:
             parsed_llm_response: Dict[str, Any] = json.loads(cleaned)
-        except  JSONDecodeError as e:
-            raise JSONDecodeError(f"反序列化失败 :{str(e)}")
+        except JSONDecodeError as e:
+            raise ValueError('图谱JSON格式无效') from e
+        if (not isinstance(parsed_llm_response, dict) or
+                any(not isinstance(parsed_llm_response.get(key), list) for key in ('entities', 'relations')) or
+                any(not isinstance(item, dict) for key in ('entities', 'relations') for item in parsed_llm_response[key])):
+            raise ValueError('图谱结果必须包含实体和关系数组')
 
         # 4. 获取信息
         # 4.1 获取实体信息
@@ -792,7 +835,7 @@ class KnowLedgeGraphNode(BaseNode):
 
         return validated_chunks, global_item_name
 
-    def _process_chunks_concurrently(self, stats:ProcessingStats, validated_chunks:List[Dict[str,Any]], milvus_client:MilvusClient, neo4j_driver):
+    def _process_chunks_concurrently(self, stats:ProcessingStats, validated_chunks:List[Dict[str,Any]], milvus_client:MilvusClient, neo4j_driver, progress=None):
         """
         多线程版本：
         多线程本质压榨CPU 和提高响应时间没有本质的关系
@@ -815,7 +858,7 @@ class KnowLedgeGraphNode(BaseNode):
 
                 # 像线程池中提交任务 返回任务对象
                 future = pool.submit(
-                    self._process_single_chunk,
+                    copy_context().run, self._process_single_chunk,
                      chunk_id,item_name, content, milvus_client,neo4j_driver
                 )
                 future_to_idx[future] = (i, chunk_id)
@@ -829,11 +872,17 @@ class KnowLedgeGraphNode(BaseNode):
                     stats.processed_chunks += 1
                     stats.total_entities += entity_count
                     stats.total_relations += relation_count
+                except DocumentImportCancelled:
+                    for pending in future_to_idx:
+                        pending.cancel()
+                    raise
                 except Exception as e:
                     stats.failed_chunks += 1
                     msg = f"切片 {chunk_id} 处理失败: {e}"
                     stats.errors.append(msg)
                     self.logger.error(msg)
+                if progress:
+                    progress()
 
 
 

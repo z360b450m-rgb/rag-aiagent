@@ -17,6 +17,13 @@ class ItemNameRecognitionNode(BaseNode):
     def process(self ,state: ImportGraphState):
         #1.参数校验
         file_title, chunks, config = self._validate_inputs(state)
+        if state.get('persistent_document'):
+            # 账号/知识库/版本命名空间避免同名资料跨用户合并图谱。
+            if not state['item_name'].startswith('knowledge:'):
+                raise ValidationError('缺少知识库图谱命名空间', self.name)
+            for chunk in chunks:
+                chunk['item_name'] = state['item_name']
+            return state
 
         #2. 构建LLM的上下文（提取商品名）
         item_name_context = self._prepare_item_name_context(chunks, config)
@@ -30,7 +37,8 @@ class ItemNameRecognitionNode(BaseNode):
 
         #5.存储到milvus数据库
         # 5. 存储到Milvus数据库
-        self._save_to_milvus(file_title, item_name, dense_vector, sparse_vector, config)
+        if not state.get('user_id'):
+            self._save_to_milvus(file_title, item_name, dense_vector, sparse_vector, config)
 
         # 6. 回填item_name信息【sate/chunk对象】
         # 程序员使用的时候更加方便

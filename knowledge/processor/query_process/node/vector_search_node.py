@@ -7,9 +7,10 @@ logger = logging.getLogger(__name__)
 from typing import Dict, Any, List, Tuple
 from knowledge.processor.query_process.state import QueryGraphState
 from knowledge.processor.query_process.base import BaseNode, T
-from knowledge.processor.query_process.exceptions import StateFieldError
+from knowledge.processor.query_process.exceptions import StateFieldError, SearchError
 from knowledge.utils.bge_m3_embedding_util import get_bge_m3_embedding_model,generate_hybrid_embeddings
 from knowledge.utils.milvus_util import get_milvus_client, create_hybrid_search_requests, execute_hybrid_search_query
+from knowledge.utils.document_scope_util import document_scope_filter
 
 
 class VectorSearchNode(BaseNode):
@@ -23,6 +24,8 @@ class VectorSearchNode(BaseNode):
         embedding_model = get_bge_m3_embedding_model()
         milvus_client = get_milvus_client()
         if embedding_model is None or milvus_client is None:
+            if state.get('kb_ids'):
+                raise SearchError('知识库模型或Milvus不可用', node_name=self.name)
             return state
 
         # 3. 对问题向量化(稀疏向量做了字典的处理) 注意：【generate_hybrid_embeddings】
@@ -32,6 +35,7 @@ class VectorSearchNode(BaseNode):
 
         # 4. 构建过滤表达式
         item_name_filter_expr = self._item_name_filter(validate_item_names)
+        item_name_filter_expr += ' and ' + document_scope_filter(state)
         # 5. 创建混合搜索请求
         hybrid_requests = create_hybrid_search_requests(
             dense_vector=embedding_result['dense'][0],
@@ -49,9 +53,11 @@ class VectorSearchNode(BaseNode):
             search_requests=hybrid_requests,
             # ranker_weights=(0.5, 0.5),
             ranker_weights=(0.5, 0.5),
-            output_fields=["chunk_id", "content", "item_name"]
+            output_fields=["chunk_id", "content", "item_name", "title", "storage_prefix", "source_object"]
         )
         if not reps or not reps[0]:
+            if reps is None and state.get('kb_ids'):
+                raise SearchError('知识库向量查询失败', node_name=self.name)
             return state
 
         # 5. 更新state的embedding_chunks

@@ -14,6 +14,7 @@ from knowledge.utils.llm_client_util import get_llm_client
 from knowledge.prompts.query.query_prompt import USER_HYDE_PROMPT_TEMPLATE, HYDE_SYSTEM_PROMPT
 from knowledge.utils.milvus_util import get_milvus_client, create_hybrid_search_requests, execute_hybrid_search_query
 from knowledge.utils.bge_m3_embedding_util import generate_hybrid_embeddings, get_bge_m3_embedding_model
+from knowledge.utils.document_scope_util import document_scope_filter
 
 class HyDeSearchNode(BaseNode):
     name = "hyde_search_node"
@@ -42,6 +43,7 @@ class HyDeSearchNode(BaseNode):
         # 5. 构建过滤表达式
         # 5. 获取item_name的过滤表达式
         item_name_filter_expr = self._item_name_filter(validate_item_names)
+        item_name_filter_expr += ' and ' + document_scope_filter(state)
 
         # 6. 创建混合搜索请求
         hybrid_search_requests = (create_hybrid_search_requests
@@ -54,7 +56,7 @@ class HyDeSearchNode(BaseNode):
                                            collection_name=self.config.chunks_collection,
                                            search_requests=hybrid_search_requests,
                                            norm_score=True,
-                                           output_fields=["chunk_id", "content", "item_name"])
+                                           output_fields=["chunk_id", "content", "item_name", "title", "storage_prefix", "source_object"])
 
         if not reps or not reps[0]:
             return state
@@ -106,7 +108,7 @@ class HyDeSearchNode(BaseNode):
 
             #5.获取内容
             llm_response_content = getattr(llm_response, 'content', '').strip()
-            print(getattr(llm_response, 'content', ''))
+            self.logger.debug('HyDE 检索段落生成完成')
             #6.判断是否存在
             if not llm_response_content:
                 return ""

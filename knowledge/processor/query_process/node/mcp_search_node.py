@@ -24,6 +24,9 @@ class McpSearchNode(BaseNode):
     """
 
     def process(self, state: QueryGraphState) -> QueryGraphState:
+        if state.get('kb_ids'):
+            state['web_search_docs'] = []
+            return state
 
         # 1. 参数校验
         validated_rewritten_query, validated_item_names = self._validate_query_inputs(state)

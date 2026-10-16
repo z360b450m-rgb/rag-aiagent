@@ -354,6 +354,19 @@ class _EntityAligner:
         Returns:
 
         """
+        # 已存在的实体名先做范围内精确匹配，避免融合分数阈值丢掉“增长率”等同名实体。
+        exact = milvus_client.query(collection_name=_collection_name,
+            filter=item_name_filtered_expr + ' and entity_name == ' + json.dumps(entity_name, ensure_ascii=False),
+            output_fields=['entity_name', 'item_name', 'source_chunk_id'], limit=20)
+        if exact:
+            by_item = {}
+            for row in exact:
+                if row.get('item_name') and row.get('entity_name') == entity_name:
+                    by_item.setdefault(row['item_name'], {'original': entity_name, 'aligned': entity_name,
+                        'score': 1.0, 'item_name': row['item_name'], 'source_chunk_id': row.get('source_chunk_id'),
+                        'reason': 'exact_entity_name'})
+            if by_item:
+                return list(by_item.values())
         dense_vector = embedding_result_dense[index]
         sparse_vector = embedding_result_sparse[index]
 
@@ -859,7 +872,7 @@ class _ChunkBackFiller:
             chunks = fetch_chunks_by_chunk_ids(
                 collection_name=self._collection_name,
                 chunk_ids=chunk_ids,
-                output_fields=['chunk_id', 'content', 'title', 'item_name'],
+                output_fields=['chunk_id', 'content', 'title', 'item_name', 'storage_prefix', 'source_object'],
                 batch_size=30,
             )
         except Exception:
@@ -976,7 +989,7 @@ class KnowledgeGraphSearchNode(BaseNode):
         # 2.2 利用Neo4J的读取器组件对Neo4J进行相关的查询(Neo4J)
         # a) 根商品名和实体名的pairs 查询种子节点
         seed_nodes: List[EntitySeedNode] = neo4g_graph_reader.find_seed_nodes(item_entity_pairs)
-        print(f"种子节点{seed_nodes}")
+        self.logger.info('图谱种子节点：%s 个', len(seed_nodes))
         #4.2根据种子节点查询一跳关系
         # b) 根据种子节点查询一跳关系
         one_hop_relations: List[EntitySeedNode] = neo4g_graph_reader.find_one_hop_relations(seed_nodes)
@@ -992,7 +1005,7 @@ class KnowledgeGraphSearchNode(BaseNode):
         # 2.3 Milvus的操作(利用Chunk_Back_Filler回填器 进行反查chunk)
         kg_chunks = chunk_back_filler.back_fill(chunk_nodes_sorted)
         # 3. 将一跳关系转换成模型能够理解的真实图谱结构
-        print(kg_chunks)
+        self.logger.info('图谱已回查原文：%s 段', len(kg_chunks))
         # 4. 汇总知识图谱节点的所有信息
         return {
             # 回填后的切片文本 → 送入 RRF

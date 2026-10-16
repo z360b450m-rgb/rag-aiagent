@@ -29,3 +29,10 @@ knowledge/temp_data/
 knowledge/processor/import_process/import_temp_dir/
 Thumbs.db
 .DS_Store
+
+# 本地文档构建和临时输出
+.codex-doc-review/
+.codex-ppt-build/
+node_modules/
+/output/
+/tmp/

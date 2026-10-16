@@ -1,4 +1,6 @@
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 from types import SimpleNamespace
 import httpx
@@ -10,6 +12,13 @@ from knowledge.processor.import_process.nodes import import_milvus_node
 
 class NotebookIndexTests(unittest.TestCase):
     kb = '12345678-1234-4234-8234-123456789abc'
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        env = patch.dict('os.environ', {'WRONG_ENTRY_MANIFEST_PATH': str(Path(temp.name) / 'manifest.sqlite3')})
+        env.start()
+        self.addCleanup(env.stop)
 
     def payload(self, operation='delete'):
         return {'operation': operation, 'kb_id': self.kb, 'notebook_id': 'book', 'entry_id': 'a'}
@@ -75,6 +84,17 @@ class NotebookIndexTests(unittest.TestCase):
         self.assertIn('user_id == "alice"', expression)
         self.assertIn(f'kb_id in ["{self.kb}"]', expression)
         self.assertIn('notebook_id in ["book"]', expression)
+
+    def test_answer_context_uses_original_entry_links(self):
+        from knowledge.processor.query_process.node.answer_output_node import AnswerOutputNode
+        docs = [{'source_type': 'wrong_entry', 'notebook_id': '数学/本', 'entry_id': '题 1',
+                 'content': '原始题干', 'url': 'https://example.test/stale'},
+                {'source_type': 'document', 'content': '教学资料', 'url': 'https://example.test/doc'}]
+        context, _ = AnswerOutputNode()._format_reranked_docs(docs, 12000)
+        self.assertIn('[url=#/notebooks/%E6%95%B0%E5%AD%A6%2F%E6%9C%AC/entries/%E9%A2%98%201]', context)
+        self.assertIn('[url=https://example.test/doc]', context)
+        self.assertNotIn('https://example.test/stale', context)
+        self.assertEqual(docs[0]['url'], 'https://example.test/stale')
 
     def test_authentication_uses_fixed_business_server(self):
         client_class = httpx.Client

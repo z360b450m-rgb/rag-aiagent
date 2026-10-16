@@ -1,4 +1,5 @@
 import os,logging
+import threading
 from typing import Optional , List
 
 
@@ -11,8 +12,16 @@ from pymilvus.model.hybrid import BGEM3EmbeddingFunction
 load_project_env()
 
 bge_m3_ef : Optional[BGEM3EmbeddingFunction] = None
+_model_init_lock = threading.Lock()
+_model_encode_lock = threading.Lock()
 
 def get_bge_m3_embedding_model():
+    # 向量、HyDE、图谱并行启动时，共享模型只能初始化一次。
+    with _model_init_lock:
+        return _get_or_create_bge_m3_model()
+
+
+def _get_or_create_bge_m3_model():
     global bge_m3_ef
 
     #1.判断
@@ -48,7 +57,8 @@ def generate_hybrid_embeddings(embedding_model:BGEM3EmbeddingFunction, embedding
     """
     try:
         #1.生成嵌入
-        embedding_result = embedding_model.encode_documents(embedding_documents)
+        with _model_encode_lock:
+            embedding_result = embedding_model.encode_documents(embedding_documents)
         processed_sparse_result = []
         #2.遍历每一个文档
         for index in range(len(embedding_documents)):

@@ -16,19 +16,28 @@ class QueryGraphState(TypedDict):
     session_id: str # 会话ID
     user_id: str # 业务后端校验登录身份后传入，不能信任前端声明
     current_question: Optional[dict] # 当前题目及作答
+    entry_request: Optional[dict] # 卡片显式操作，仅带ID，复习节点重新读取归属和内容
     search_scope: str # document或wrong_entry，空字符串表示自动判断
     request_plan: dict # 模型提取的操作和对象，不接受模型生成业务ID
     active_context: dict # 上轮保存的已确认任务范围
     task_context: dict # 本轮准备保存的任务范围
+    pending_request: dict # 服务端保存的待确认任务和操作选项
+    pending_handled: bool # 本轮短回复已恢复待确认任务
+    clarification_choices: list # 前端展示的可执行回答
+    scope_candidates: list # 业务目录提供的同名错题本
+    scope_catalog: dict # 本轮从业务后端读取的所属用户目录
+    choice_notebook_ids: list # 用户选择后需要重新校验的错题本ID
     notebook_ids: list # 已校验的错题本ID
     history_loaded: bool # 历史已由入口统一读取
     stats_access_token: str # 仅内存转发登录凭证，不写历史
     stats_result: dict # MySQL确定性统计结果
+    review_result: dict # 已校验的复习候选、排序依据和选题结果
     kb_ids: list # 选中的知识库ID，检索必须限定范围
+    knowledge_library_names: dict # 服务端已校验的图谱命名空间与显示名称
     task_id: str # 本次查询任务ID
     message_id: str # 消息ID
     original_query: str # 原始查询
-    route: str # 意图识别路线 chat、rag 或 stats
+    route: str # 统一分流路线 chat、rag、stats、review 或 clarify
     route_reason: str # 路线判断依据
     embedding_chunks: list # 已向量化的切片
     hyde_embedding_chunks: list # 已向量化的假设性问题切片
@@ -43,6 +52,11 @@ class QueryGraphState(TypedDict):
     is_stream: bool # 是否流式输出
     kg_chunks: list # 知识图谱切片
     kg_triples: list # 知识图谱关系
+    retrieval_intent: str
+    semantic_retrieval: bool
+    question_candidates: list
+    relation_findings: list
+    retrieval_warnings: list
 
 
 # ==================== 默认状态 ====================
@@ -51,15 +65,24 @@ DEFAULT_STATE: QueryGraphState = {
     "session_id": "",               # 会话ID
     "user_id": "",
     "current_question": None,
+    "entry_request": None,
     "search_scope": "",
     "history_loaded": False,
     "request_plan": {},
     "active_context": {},
     "task_context": {},
+    "pending_request": {},
+    "pending_handled": False,
+    "clarification_choices": [],
+    "scope_candidates": [],
+    "scope_catalog": {},
+    "choice_notebook_ids": [],
     "notebook_ids": [],
     "stats_access_token": "",
     "stats_result": {},
+    "review_result": {},
     "kb_ids": [],
+    "knowledge_library_names": {},
     "task_id": "",                  # 任务ID
     "message_id": "",               # 消息ID
     "original_query": "",           # 原始查询
@@ -77,7 +100,12 @@ DEFAULT_STATE: QueryGraphState = {
     "history": [],                  # 历史对话
     "is_stream": False,             # 是否流式输出 (默认设为 False)
     "kg_chunks": [],                # 知识图谱切片
-    "kg_triples": []                # 知识图谱关系
+    "kg_triples": [],               # 知识图谱关系
+    "retrieval_intent": "",
+    "semantic_retrieval": False,
+    "question_candidates": [],
+    "relation_findings": [],
+    "retrieval_warnings": [],
 }
 
 def create_default_state(**overrides) -> QueryGraphState:

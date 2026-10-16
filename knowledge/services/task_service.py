@@ -5,6 +5,8 @@ from knowledge.utils.task_util import (
     get_task_status,
     get_running_task_list,
     get_done_task_list)
+from knowledge.utils.task_util import get_task_result
+from knowledge.utils.import_log_util import get_import_logs
 
 class TaskService:
     """
@@ -26,12 +28,14 @@ class TaskService:
 
     # 4. 查询任务状态
     def get_task_status(self, task_id: str):
-        get_task_status(task_id)
+        return get_task_status(task_id)
 
     # 5. 查询任务信息(任务的全局信息)
-    def get_task_info(self, task_id: str):
+    def get_task_info(self, task_id: str, after: int = 0):
         return {
             "status": get_task_status(task_id),
             'done_list': get_done_task_list(task_id),
-            'running_list': get_running_task_list(task_id)
+            'running_list': get_running_task_list(task_id),
+            'error': get_task_result(task_id, 'error'),
+            **get_import_logs(task_id, after),
         }

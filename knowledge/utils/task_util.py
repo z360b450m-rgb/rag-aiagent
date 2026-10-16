@@ -1,4 +1,4 @@
-from typing import Dict, List
+from typing import Dict, List, Any
 from collections import defaultdict
 
 # 只要访问不存在的 key，自动帮你初始化为 []
@@ -6,7 +6,7 @@ _tasks_running_list: Dict[str, List[str]] = defaultdict(list)
 _tasks_done_list: Dict[str, List[str]] = defaultdict(list)
 
 # 只要访问不存在的 key，自动帮你初始化为 {}
-_tasks_result: Dict[str, Dict[str, str]] = defaultdict(dict)
+_tasks_result: Dict[str, Dict[str, Any]] = defaultdict(dict)
 
 _tasks_status: Dict[str, str] = {}
 
@@ -20,8 +20,13 @@ _NODE_NAME_TO_CN: Dict[str, str] = {
     "wrong_entry_node": "校验错题数据",
     "wrong_entry_clean_node": "清洗错题文本",
     "wrong_entry_split_node": "组装错题切片",
+    "wrong_entry_semantic_node": "提取题目结构与证据",
+    "wrong_entry_views_node": "构建语义视图并校验覆盖",
+    "wrong_entry_embed_node": "生成错题视图向量",
+    "wrong_entry_publish_node": "校验双库索引并发布版本",
     "pdf_to_md_node": "PDF转Markdown",
     "md_img_node": "Markdown图片处理",
+    "md_image_node": "Markdown图片处理",
     "document_split_node": "文档切分",
     "item_name_recognition": "主体名称识别",
     "bge_embedding_chunks_node": "向量生成",
@@ -31,6 +36,10 @@ _NODE_NAME_TO_CN: Dict[str, str] = {
 
     # --- Query 流程节点（kb/query_process/main_graph.py）---
     "history_load_node": "读取对话历史",
+    "request_parse_node": "解析本轮请求",
+    "scope_resolve_node": "校验错题本范围",
+    "clarification_node": "生成可执行回答选项",
+    "dispatch_node": "选择业务路径",
     "intent_router_node": "识别学习意图",
     "retrieval_router_node": "选择资料或错题检索",
     "wrong_entry_search_node": "搜索个人错题",
@@ -102,14 +111,14 @@ def update_task_status(task_id: str, status_name: str) -> None:
     _tasks_status[task_id] = status_name
 
 
-def set_task_result(task_id: str, key: str, value: str) -> None:
+def set_task_result(task_id: str, key: str, value: Any) -> None:
     """
     存储任务结果字段（如 answer / error）。
     """
     _tasks_result[task_id][key] = value
 
 
-def get_task_result(task_id: str, key: str, default: str = "") -> str:
+def get_task_result(task_id: str, key: str, default: Any = "") -> Any:
     """
     获取任务结果字段（如 answer / error）。
     """

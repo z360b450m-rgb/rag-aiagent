@@ -41,6 +41,8 @@ class BgeEmbeddingChunksNode(BaseNode):
         total_length = len(validate_chunk)
         final_chunks = []
         for i in range(0 , total_length , embedding_batch_chunk_size):
+            from knowledge.services.document_library_service import check_import_cancelled
+            check_import_cancelled()
             batch = validate_chunk[i : i + embedding_batch_chunk_size]
 
             # 拼接要嵌入的内容 向量嵌入的内容 把嵌入的向量注入到chunk中
@@ -86,7 +88,8 @@ class BgeEmbeddingChunksNode(BaseNode):
 
             #3.组装成content
             # 1.3 拼接要嵌入的最终内容
-            embedding_content = f"{item_name}\n{content}"
+            topic = chunk.get('title') if chunk.get('storage_prefix') else item_name
+            embedding_content = f"{topic or item_name}\n{content}"
 
             embedding_contents.append(embedding_content)
 

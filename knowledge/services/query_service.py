@@ -3,6 +3,8 @@
 import uuid
 import logging
 from typing import List, Dict, Any
+from knowledge.core.env import load_project_env
+from knowledge.core.tracing import graph_trace_config
 
 from knowledge.processor.query_process.state import create_default_state
 from knowledge.utils.task_util import update_task_status, get_task_result, \
@@ -11,6 +13,7 @@ from knowledge.utils.task_util import update_task_status, get_task_result, \
 from knowledge.utils.sse_util import create_sse_queue, push_sse_event
 
 logger = logging.getLogger(__name__)
+load_project_env()
 
 
 class QueryService:
@@ -29,7 +32,7 @@ class QueryService:
 
     def run_query_graph(self, task_id: str, session_id: str, user_query: str, is_stream: bool,
                         *, user_id: str = '', current_question=None, search_scope: str = '',
-                        stats_access_token: str = '', kb_ids=None):
+                        stats_access_token: str = '', kb_ids=None, entry_request=None):
         """执行 LangGraph 查询流程。"""
         try:
             from knowledge.processor.query_process.main_graph import query_app
@@ -40,8 +43,11 @@ class QueryService:
                 user_id=user_id, current_question=current_question, search_scope=search_scope,
                 stats_access_token=stats_access_token,
                 kb_ids=kb_ids or [],
+                entry_request=entry_request,
             )
-            query_app.invoke(default_state)
+            query_app.invoke(default_state, config=graph_trace_config(
+                "knowledge-query", task_id, session_id=session_id,
+            ))
         except Exception as e:
             logger.error(f"查询流程执行失败: {e}", exc_info=True)
             set_task_result(task_id, "error", str(e))
@@ -63,6 +69,10 @@ class QueryService:
 
     def get_error(self, task_id: str) -> str:
         return get_task_result(task_id, "error", "")
+
+    def get_choices(self, task_id: str) -> list:
+        #1.只返回回答文字，不暴露服务端任务计划
+        return get_task_result(task_id, 'clarification_choices', [])
 
     def get_history(self, session_id: str, limit: int = 50, user_id: str = '') -> List[Dict[str, Any]]:
         from knowledge.utils.mongo_history_util import get_recent_messages

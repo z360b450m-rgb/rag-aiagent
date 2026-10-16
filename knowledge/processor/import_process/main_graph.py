@@ -12,7 +12,10 @@ from knowledge.processor.import_process.nodes.import_milvus_node import ImportMi
 from knowledge.processor.import_process.nodes.kg_graph_node import KnowLedgeGraphNode
 from knowledge.processor.import_process.nodes.wrong_entry_node import WrongEntryNode
 from knowledge.processor.import_process.nodes.wrong_entry_clean_node import WrongEntryCleanNode
-from knowledge.processor.import_process.nodes.wrong_entry_split_node import WrongEntrySplitNode
+from knowledge.processor.import_process.nodes.wrong_entry_semantic_node import WrongEntrySemanticNode
+from knowledge.processor.import_process.nodes.wrong_entry_views_node import WrongEntryViewsNode
+from knowledge.processor.import_process.nodes.wrong_entry_embed_node import WrongEntryEmbedNode
+from knowledge.processor.import_process.nodes.wrong_entry_publish_node import WrongEntryPublishNode
 from knowledge.processor.import_process.exceptions import ValidationError
 from knowledge.processor.import_process.base import setup_logging
 
@@ -27,8 +30,10 @@ def import_router(state:ImportGraphState):
 
 
 def import_finish_router(state: ImportGraphState):
-    # 错题索引完成即结束，教学资料沿用原有图谱流程
-    if state.get('source_type') == 'wrong_entry':
+    if state.get('persistent_document'):
+        return 'kg_node'
+    # 个人资料仅写入带归属的向量索引，不进入尚未支持用户隔离的共享图谱。
+    if state.get('source_type') == 'wrong_entry' or state.get('user_id'):
         return END
     return 'kg_node'
 
@@ -53,7 +58,10 @@ def create_import_graph() -> StateGraph:
         'entry_node':EntryNode(),
         'wrong_entry_node':WrongEntryNode(),
         'wrong_entry_clean_node':WrongEntryCleanNode(),
-        'wrong_entry_split_node':WrongEntrySplitNode(),
+        'wrong_entry_semantic_node': WrongEntrySemanticNode(),
+        'wrong_entry_views_node': WrongEntryViewsNode(),
+        'wrong_entry_embed_node': WrongEntryEmbedNode(),
+        'wrong_entry_publish_node': WrongEntryPublishNode(),
         'pdf_to_md_node':PdfToMDNode(),
         'md_img_node':MarkDownImageNode(),
         'document_spilt_node':DocumentSplitNode(),
@@ -87,8 +95,11 @@ def create_import_graph() -> StateGraph:
     graph_pineline.add_edge("document_spilt_node",'item_name_recognition_node')
     graph_pineline.add_edge("item_name_recognition_node", "bge_embedding_chunks_node")
     graph_pineline.add_edge("wrong_entry_node", "wrong_entry_clean_node")
-    graph_pineline.add_edge("wrong_entry_clean_node", "wrong_entry_split_node")
-    graph_pineline.add_edge("wrong_entry_split_node", "bge_embedding_chunks_node")
+    graph_pineline.add_edge("wrong_entry_clean_node", "wrong_entry_semantic_node")
+    graph_pineline.add_edge("wrong_entry_semantic_node", "wrong_entry_views_node")
+    graph_pineline.add_edge("wrong_entry_views_node", "wrong_entry_embed_node")
+    graph_pineline.add_edge("wrong_entry_embed_node", "wrong_entry_publish_node")
+    graph_pineline.add_edge("wrong_entry_publish_node", END)
     graph_pineline.add_edge("bge_embedding_chunks_node", "import_milvus_node")
     graph_pineline.add_conditional_edges(
         'import_milvus_node', import_finish_router, {'kg_node': 'kg_node', END: END}
