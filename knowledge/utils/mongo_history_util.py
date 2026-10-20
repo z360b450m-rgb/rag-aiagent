@@ -72,6 +72,13 @@ def clear_history( session_id: str, user_id: str = None) -> int:
         query = {"session_id": session_id}
         query['user_id'] = user_id if user_id else {'$exists': False}
         result = mongo_tool.chat_message.delete_many(query)
+        # 检查点与原始历史一起清空，下一轮不能恢复已删除的任务范围。
+        from knowledge.utils.query_checkpoint_util import (
+            CHECKPOINT_COLLECTION, WRITES_COLLECTION, query_thread_id,
+        )
+        checkpoint_query = {'thread_id': query_thread_id(session_id, user_id)}
+        mongo_tool.db[CHECKPOINT_COLLECTION].delete_many(checkpoint_query)
+        mongo_tool.db[WRITES_COLLECTION].delete_many(checkpoint_query)
         logging.info(f"Deleted {result.deleted_count} messages for session {session_id}")
         return result.deleted_count
     except Exception as e:
@@ -146,7 +153,8 @@ def update_message_item_names( ids: List[str], item_names: List[str]) -> int:
         logging.error(f"Error updating history item_names: {e}")
         return 0
 
-def get_recent_messages( session_id: str, limit: int = 10, user_id: str = None) -> List[Dict[str, Any]]:
+def get_recent_messages(session_id: str, limit: int | None = 10, user_id: str = None,
+                        *, after_message_id: str = None) -> List[Dict[str, Any]]:
     """
      查询最近 N 条对话记录 (返回原始字典格式)
     逻辑：
@@ -157,11 +165,19 @@ def get_recent_messages( session_id: str, limit: int = 10, user_id: str = None) 
     :return: 记录列表 (按时间正序排列，方便直接喂给 LLM)
     """
     mongo_tool = get_history_mongo_tool()
-    if limit < 1:
+    if limit is not None and limit < 1:
         raise ValueError("limit 必须大于零")
     claim_legacy_notes_history(mongo_tool, session_id, user_id)
     query = {"session_id": session_id}
     query['user_id'] = user_id if user_id else {'$exists': False}
+    if limit is None:
+        # 压缩入口按摘要边界读取全部未摘要消息，稳定处理同一时间戳的记录。
+        if after_message_id and ObjectId.is_valid(after_message_id):
+            anchor = mongo_tool.chat_message.find_one({**query, '_id': ObjectId(after_message_id)})
+            if anchor:
+                query['$or'] = [{'ts': {'$gt': anchor['ts']}},
+                                {'ts': anchor['ts'], '_id': {'$gt': anchor['_id']}}]
+        return list(mongo_tool.chat_message.find(query).sort([('ts', 1), ('_id', 1)]))
     # 先取最新 N 条，再反转为对话顺序。
     # 按时间倒序查最近 limit 条
     cursor = mongo_tool.chat_message.find(query).sort("ts", DESCENDING).limit(limit)

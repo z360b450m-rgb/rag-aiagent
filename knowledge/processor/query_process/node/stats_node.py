@@ -9,6 +9,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from knowledge.processor.query_process.base import BaseNode
+from knowledge.processor.query_process.node.history_compress_node import HistoryCompressNode
 from knowledge.processor.query_process.state import QueryGraphState
 from knowledge.prompts.query.stats_prompt import STATS_PLAN_PROMPT, STATS_ANSWER_PROMPT
 from knowledge.utils.llm_client_util import get_llm_client
@@ -60,7 +61,7 @@ class StatsNode(BaseNode):
         #2.1组装当前时间、历史和问题
         prompt = STATS_PLAN_PROMPT.format(
             now=datetime.now(timezone(timedelta(hours=8))).isoformat(),
-            history=json.dumps(state.get('history', [])[-6:], ensure_ascii=False, default=str),
+            history=json.dumps(HistoryCompressNode.prompt_history(state), ensure_ascii=False),
             question=state.get('rewritten_query') or state['original_query'],
         )
         #2.2调用模型提取条件，模型不生成SQL

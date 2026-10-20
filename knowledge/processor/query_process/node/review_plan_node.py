@@ -9,6 +9,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, model_validator
 
 from knowledge.processor.query_process.base import BaseNode
+from knowledge.processor.query_process.node.history_compress_node import HistoryCompressNode
 from knowledge.processor.query_process.node.request_parse_node import ReviewOptions
 from knowledge.processor.query_process.state import QueryGraphState
 from knowledge.prompts.query.review_prompt import IMPORTANCE_PROMPT, REVIEW_ANSWER_PROMPT, REVIEW_LEARN_PROMPT
@@ -265,28 +266,37 @@ class ReviewPlanNode(BaseNode):
         hint_only = ((not entry_request or entry_request['action'] == 'discuss_question') and plan['action'] == 'learn' and
             bool(re.search(r'只.*提示|先.*提示|不要.*答案|别.*答案', state['original_query'])))
         state['prompt'] = template.format(question=state.get('rewritten_query') or state['original_query'],
-            history=self._lesson_history(state.get('history') or [], entry_request),
+            history=self._lesson_history(HistoryCompressNode.history_for(state), entry_request,
+                                         prepared=state.get('history_compressed', False)),
             result=json.dumps(self._answer_data(data, hint_only), ensure_ascii=False))
         return state
 
     @staticmethod
-    def _lesson_history(history, entry_request):
+    def _lesson_history(history, entry_request, *, prepared=False):
         # 只带教学对话文字，预算优先留给最近回复，避免长题目快照挤掉引导问题。
         # 显式选题时按助手保存的真实题目范围筛选，不能继承其他题的作答。
         if entry_request:
-            selected, pending_user = [], None
+            selected, pending_user = [], []
             for row in history:
                 if row.get('role') == 'user':
-                    pending_user = row
+                    if prepared and pending_user and row.get('_id') and row.get('_id') == pending_user[-1].get('_id'):
+                        pending_user.append(row)
+                    else:
+                        pending_user = [row]
                 elif row.get('role') == 'assistant':
                     context = row.get('task_context') or {}
                     focus = context.get('review_focus_ids') or context.get('review_entry_ids') or []
                     if focus == [entry_request['entry_id']]:
                         if pending_user:
-                            selected.append(pending_user)
+                            selected.extend(pending_user)
                         selected.append(row)
-                    pending_user = None
+                    pending_user = []
             history = selected
+        if prepared:
+            # 显式选题时上面的归属筛选仍有效，全局摘要不作为某一道题的作答证据。
+            return json.dumps([{'role': row['role'], 'text': row.get('text', '')}
+                               for row in history if row.get('role') in ('system', 'user', 'assistant')],
+                              ensure_ascii=False)
         messages, remaining = [], 6000
         for row in reversed(history[-6:]):
             if row.get('role') not in ('user', 'assistant') or not isinstance(row.get('text'), str):

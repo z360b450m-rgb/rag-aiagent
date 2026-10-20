@@ -59,6 +59,16 @@ class GradingTests(unittest.TestCase):
         self.assertIsNone(result['is_correct'])
         self.assertEqual(self.result(explanation='uncertain')['status'], 'needs_review')
 
+    def test_wrong_explanation_is_complete_and_does_not_require_correction(self):
+        for answer in ('correct', 'incorrect'):
+            for reason in ('我不清楚', '我认为加1仍然等于原数'):
+                result = self.result(answer=answer, explanation='invalid', answer_text='x=3', reason=reason)
+                self.assertEqual(result['status'], 'final')
+                self.assertFalse(result['is_correct'])
+                self.assertFalse(result['followup_question'])
+        for answer in ('correct', 'incorrect'):
+            self.assertEqual(self.result(answer=answer, explanation='uncertain', reason='一种暂不能判断的方法')['status'], 'needs_review')
+
     def test_unfounded_quotes_invalid_output_missing_reference_and_model_failure(self):
         for data in ({'answer': criterion('correct', '他人的作答', 'x=1'),
                       'explanation': criterion('valid', 'x=2-1=1', '两边减去1')},

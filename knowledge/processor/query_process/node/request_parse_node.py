@@ -6,6 +6,7 @@ from langchain_core.messages import SystemMessage, HumanMessage
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from knowledge.processor.query_process.base import BaseNode
+from knowledge.processor.query_process.node.history_compress_node import HistoryCompressNode
 from knowledge.processor.query_process.state import QueryGraphState
 from knowledge.prompts.query.request_prompt import REQUEST_PARSE_PROMPT
 from knowledge.utils.llm_client_util import get_llm_client
@@ -143,9 +144,8 @@ class RequestParseNode(BaseNode):
         pending = state.get('pending_request') or {}
         state['pending_request'] = {}
         state['clarification_choices'] = []
-        #1.3获取最近6条对话，每条最多600字
-        history = [{'role': row.get('role'), 'text': str(row.get('text', ''))[:600]}
-                   for row in (state.get('history') or [])[-6:] if isinstance(row, dict)]
+        #1.3使用统一压缩上下文；原始历史不再由本节点重复截断
+        history = HistoryCompressNode.prompt_history(state)
         #1.4选中知识库时读取实际错题本范围，避免把错题本误认为教学资料
         selected_books = []
         document_names = []

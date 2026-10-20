@@ -56,13 +56,17 @@ def prepare_bundle(payload: BundleRequest, authorization: str = Header(default='
                 truncated = candidates['truncated']
                 as_of = candidates['as_of']
             if len(merged) < 3:
-                # 索引或关键词候选不足3题时，才用当前本的风险候选补足。
-                broader = read('/api/review-agent/review-candidates', expected)
-                if broader['filters'] != expected or any(row['notebook_id'] != anchor['notebook_id'] for row in broader['items']):
+                # 关联候选不足时，从整个当前本随机补足，并排除原题和已有候选。
+                missing = 3 - len(merged)
+                broader = read('/api/review-agent/random-candidates', {
+                    'anchor_entry_id': anchor['id'], 'exclude_entry_ids': list(merged), 'limit': missing})
+                if (broader['filters'] != {**expected, 'limit': missing} or
+                    len(broader['items']) > missing or any(row['notebook_id'] != anchor['notebook_id'] or
+                        row['id'] == anchor['id'] or row['id'] in merged for row in broader['items'])):
                     raise ValueError('补充候选超出当前错题本')
                 for row in broader['items']:
-                    if row['id'] != anchor['id']:
-                        merged.setdefault(row['id'], row)
+                    merged[row['id']] = row
+                    recall_reasons[row['id']] = '随机补充：从当前错题本随机抽取，尚未确认与原题的知识点关联'
                 truncated = truncated or broader['truncated']
                 as_of = broader['as_of']
         return {**assemble_bundle(anchor, list(merged.values())[:49], payload.limit, recall_reasons=recall_reasons), 'anchor_entry_id': payload.entry_id,

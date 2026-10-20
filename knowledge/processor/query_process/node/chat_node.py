@@ -1,6 +1,7 @@
 """为普通对话构建提示词，交给后续语言模型节点生成回答。"""
 
 from knowledge.processor.query_process.base import BaseNode
+from knowledge.processor.query_process.node.history_compress_node import HistoryCompressNode
 from knowledge.processor.query_process.exceptions import StateFieldError
 from knowledge.processor.query_process.state import QueryGraphState
 from knowledge.prompts.query.query_prompt import CHAT_PROMPT
@@ -29,8 +30,9 @@ class ChatNode(BaseNode):
                 node_name=self.name, field_name="history", expected_type=list,
             )
 
-        # 2. 只取最近对话，并限制历史文本长度。
-        history_text = self._format_history(history)
+        # 2. 主流程使用统一预算；独立调用时兼容原来的历史格式。
+        history_text = (HistoryCompressNode.format_history(HistoryCompressNode.history_for(state))
+                        if state.get('history_compressed') else self._format_history(history))
 
         # 3. 构建普通对话提示词，由 LLMNode 负责生成回答。
         state["prompt"] = CHAT_PROMPT.format(

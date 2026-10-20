@@ -107,6 +107,7 @@ class BaseNode(ABC):
         #1.按节点提供固定的用户说明
         start_messages = {
             'history_load_node': '正在读取最近对话，理解当前问题的上下文。',
+            'history_compress_node': '正在整理对话上下文，保留摘要和近期消息。',
             'intent_router_node': '正在判断问题需要普通回答、资料检索还是学习统计。',
             'request_parse_node': '正在结合上下文理解本次请求。',
             'scope_resolve_node': '正在确认错题本和已入库的检索范围。',

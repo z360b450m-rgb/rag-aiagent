@@ -185,7 +185,7 @@ def recall_terms(anchor):
 def assemble_bundle(anchor, candidates, limit=10, *, recall_reasons=None):
     if not 4 <= limit <= 10 or any(row['notebook_id'] != anchor['notebook_id'] for row in candidates):
         raise ValueError('组题范围或题量无效')
-    # 保留召回顺序：词项候选在前，同本风险补充在后；重复题不占保底名额。
+    # 保留召回顺序：关联候选在前，同本随机补充在后；重复题不占保底名额。
     unique = {}
     for row in candidates:
         if row['id'] != anchor['id']:

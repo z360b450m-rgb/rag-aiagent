@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
+from langgraph.checkpoint.memory import InMemorySaver
 
 from knowledge.api.query_router import create_app
 from knowledge.core.deps import get_query_service
@@ -23,6 +24,8 @@ class QueryIntegrationTests(unittest.TestCase):
         self.addCleanup(self.client.close)
         self.addCleanup(get_query_service.cache_clear)
         self.addCleanup(patch.stopall)
+        checkpoint_app = main_graph.create_query_graph(checkpointer=InMemorySaver())
+        patch.object(main_graph, 'get_checkpoint_query_app', return_value=checkpoint_app).start()
         self.history = patch.object(item_name_confirm_node, "get_recent_messages", return_value=[]).start()
         patch.object(history_load_node, 'get_recent_messages', self.history).start()
         # 这些用例验证资料检索分支，意图识别独立使用替身

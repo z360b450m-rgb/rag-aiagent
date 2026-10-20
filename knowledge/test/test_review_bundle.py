@@ -215,6 +215,12 @@ class BundleTests(unittest.TestCase):
                 filters={'notebook_ids':['book'],'entry_ids':[],'knowledge_point':'','subject':'','scope':'all','limit':50}
                 rows=[self.anchor,self.rows[0]]
                 if mutate['mode']=='foreign': rows=[{**self.rows[0],'notebook_id':'other'}]
+            elif request.url.path.endswith('/random-candidates'):
+                filters={'notebook_ids':['book'],'entry_ids':[],'knowledge_point':'','subject':'','scope':'all','limit':body['limit']}
+                rows=[{**self.rows[1],'tags':[]}]
+                if mutate['mode']=='broad_foreign': rows=[{**self.rows[1],'notebook_id':'other'}]
+                if mutate['mode']=='random_anchor': rows=[self.anchor]
+                if mutate['mode']=='random_duplicate': rows=[self.rows[0]]
             else:
                 filters=body
                 rows=[self.anchor] if body['entry_ids'] else [self.anchor,{**self.rows[1],'tags':[]}]
@@ -235,18 +241,52 @@ class BundleTests(unittest.TestCase):
                 self.assertEqual(response.status_code,200,response.text)
                 self.assertEqual(calls[1][1],{'anchor_entry_id':'anchor','concepts':['方程'],'limit':50})
                 self.assertTrue(all(token=='Bearer token' for _,_,token in calls))
-                self.assertEqual(calls[2][0],'/api/review-agent/review-candidates')
-                self.assertEqual(calls[2][1]['notebook_ids'],['book'])
+                self.assertEqual(calls[2][0],'/api/review-agent/random-candidates')
+                self.assertEqual(calls[2][1],{'anchor_entry_id':'anchor','exclude_entry_ids':['related'],'limit':2})
                 self.assertEqual(grouped.call_args.args[2],4)
                 self.assertEqual({row['id'] for row in grouped.call_args.args[1]}, {'related','transfer'})
+                self.assertIn('随机补充',grouped.call_args.kwargs['recall_reasons']['transfer'])
                 response=client.post('/review/bundle',json={'entry_id':'anchor'},headers={'Authorization':'Bearer token'})
                 self.assertEqual(response.status_code,200,response.text)
                 self.assertEqual(grouped.call_args.args[2],10)
-                for mode in ('foreign','bad_anchor','broad_foreign'):
+                for mode in ('foreign','bad_anchor','broad_foreign','random_anchor','random_duplicate'):
                     mutate['mode']=mode
                     grouped.reset_mock()
                     self.assertEqual(client.post('/review/bundle',json={'entry_id':'anchor'},headers={'Authorization':'Bearer token'}).status_code,502)
                     grouped.assert_not_called()
+
+    def test_api_empty_related_candidates_randomly_fills_three_or_available_count(self):
+        original=httpx.Client
+        calls=[]
+        available={'count':3}
+        def transport(request):
+            body=json.loads(request.content)
+            calls.append((request.url.path,body))
+            filters={'notebook_ids':['book'],'entry_ids':[],'knowledge_point':'','subject':'','scope':'all','limit':50}
+            if request.url.path.endswith('/random-candidates'):
+                filters['limit']=body['limit']
+                rows=self.rows[:available['count']]
+            elif request.url.path.endswith('/related-candidates'):
+                rows=[]
+            else:
+                filters=body
+                rows=[self.anchor]
+            return httpx.Response(200,json=dict(source='mysql',timezone='Asia/Shanghai',as_of='now',filters=filters,
+                total_count=len(rows),candidate_limit=filters['limit'],truncated=False,items=rows,
+                ranking_version='review-v2',definitions={}))
+        with TestClient(create_app()) as client, \
+             patch.object(api,'verified_owner',return_value='alice'), \
+             patch.object(api,'semantic_recall',return_value=([], {'hydrated_count':0}, {})), \
+             patch.object(api,'recall_terms',return_value=[]), \
+             patch.object(api.httpx,'Client',side_effect=lambda **kw:original(transport=httpx.MockTransport(transport),**kw)), \
+             patch.object(api,'assemble_bundle',return_value={'items':[]}) as grouped:
+            for count in (3,1,0):
+                available['count']=count
+                response=client.post('/review/bundle',json={'entry_id':'anchor'},headers={'Authorization':'Bearer token'})
+                self.assertEqual(response.status_code,200,response.text)
+                self.assertEqual(len(grouped.call_args.args[1]),count)
+                self.assertEqual(calls[-1],('/api/review-agent/random-candidates',{
+                    'anchor_entry_id':'anchor','exclude_entry_ids':[],'limit':3}))
 
     def test_api_prefers_semantic_order_and_hydrates_by_owned_ids_without_keyword_fallback(self):
         original=httpx.Client

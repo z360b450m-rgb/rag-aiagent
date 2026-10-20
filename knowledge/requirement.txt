@@ -12,6 +12,8 @@ uvicorn
 langchain-openai
 langchain-community
 langgraph
+langgraph-checkpoint-mongodb==0.5.1
+langmem==0.0.30
 langsmith>=0.12.4
 grandalf
 pymilvus[milvus_lite]

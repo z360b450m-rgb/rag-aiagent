@@ -36,6 +36,7 @@ _NODE_NAME_TO_CN: Dict[str, str] = {
 
     # --- Query 流程节点（kb/query_process/main_graph.py）---
     "history_load_node": "读取对话历史",
+    "history_compress_node": "整理对话上下文",
     "request_parse_node": "解析本轮请求",
     "scope_resolve_node": "校验错题本范围",
     "clarification_node": "生成可执行回答选项",

@@ -330,6 +330,9 @@ class ItemNameConfirmNode(BaseNode):
         history_text = "\n".join(
             f"{msg.get('role', '')}: {msg.get('text', '')}" for msg in chat_history
         )
+        if state.get('history_compressed'):
+            from knowledge.processor.query_process.node.history_compress_node import HistoryCompressNode
+            history_text = HistoryCompressNode.format_history(HistoryCompressNode.history_for(state))
 
         # 3. 调用LLM提取商品名（本质：是如果直接基于用户的原始问题进行检索，质量很差。而我们实际需要的是明白用户真正想问你的商品是谁。）
         clean_llm_result = self._item_name_extractor.extract_item_name(original_query, history_text)
@@ -346,7 +349,7 @@ class ItemNameConfirmNode(BaseNode):
         # 5. 决定state的key值（继续、结束）修改state
         self._decide(state, item_names, confirmed, options, rewritten_query)
         if confirmed:
-            ids_to_update = [str(msg["_id"]) for msg in chat_history if not msg.get("item_names")]
+            ids_to_update = [str(msg["_id"]) for msg in chat_history if msg.get('_id') and not msg.get("item_names")]
             if ids_to_update:
                 try:
                     update_message_item_names(ids_to_update, confirmed)

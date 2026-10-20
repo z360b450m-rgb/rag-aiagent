@@ -3,8 +3,12 @@
 使用 LangGraph 构建知识库查询工作流。
 """
 
+from functools import lru_cache
+from typing import TypedDict
+
 from langgraph.graph import StateGraph, END
 from langgraph.graph.state import CompiledStateGraph
+from langgraph.runtime import Runtime
 from knowledge.core.env import load_project_env
 from knowledge.processor.query_process.state import QueryGraphState, create_default_state
 from knowledge.processor.query_process.node.answer_output_node import AnswerOutputNode
@@ -16,6 +20,7 @@ from knowledge.processor.query_process.node.kg_search_node import KnowledgeGraph
 from knowledge.processor.query_process.node.rrf_node import RrfNode
 from knowledge.processor.query_process.node.rerank_node import RerankNode
 from knowledge.processor.query_process.node.history_load_node import HistoryLoadNode
+from knowledge.processor.query_process.node.history_compress_node import HistoryCompressNode
 from knowledge.processor.query_process.node.request_parse_node import RequestParseNode
 from knowledge.processor.query_process.node.scope_resolve_node import ScopeResolveNode
 from knowledge.processor.query_process.node.clarification_node import ClarificationNode
@@ -30,6 +35,21 @@ from knowledge.processor.query_process.node.knowledge_learn_node import Knowledg
 
 # 加载环境变量
 load_project_env()
+
+
+class QueryRuntimeContext(TypedDict):
+    stats_access_token: str
+
+
+def _checkpoint_node(node):
+    """凭据仅在节点执行期间注入，不进入图输入、检查点或中间写入。"""
+    def run(state: QueryGraphState, runtime: Runtime[QueryRuntimeContext]):
+        local_state = dict(state)
+        local_state['stats_access_token'] = (runtime.context or {}).get('stats_access_token', '')
+        result = node(local_state)
+        result.pop('stats_access_token', None)
+        return result
+    return run
 
 
 def route_after_item_confirm(state: QueryGraphState) -> bool:
@@ -81,18 +101,19 @@ def route_after_retrieval(state: QueryGraphState) -> str:
     return 'item_name_confirm'
 
 
-def create_query_graph() -> CompiledStateGraph:
+def create_query_graph(checkpointer=None) -> CompiledStateGraph:
     """读取历史与任务范围→请求解析→范围校验→统一分流→业务节点→统一输出。
 
     RAG资料线：主题确认→四路并行搜索→RRF→精排。
     RAG错题线：用户隔离的错题搜索→RRF→精排。
     """
     #1.定义LangGraph工作流
-    workflow = StateGraph(QueryGraphState)
+    workflow = StateGraph(QueryGraphState, context_schema=QueryRuntimeContext)
 
     #2.实例化节点，沿用现有节点名称和结果字段
     nodes = {
         'history_load': HistoryLoadNode(),
+        'history_compress': HistoryCompressNode(),
         'request_parse': RequestParseNode(),
         'scope_resolve': ScopeResolveNode(),
         'clarification': ClarificationNode(),
@@ -116,11 +137,12 @@ def create_query_graph() -> CompiledStateGraph:
         'answer_output': AnswerOutputNode(),
     }
     for name, node in nodes.items():
-        workflow.add_node(name, node)
+        workflow.add_node(name, _checkpoint_node(node) if checkpointer is not None else node)
 
     #3.统一读取上下文后进行意图分流
     workflow.set_entry_point('history_load')
-    workflow.add_edge('history_load', 'request_parse')
+    workflow.add_edge('history_load', 'history_compress')
+    workflow.add_edge('history_compress', 'request_parse')
     workflow.add_edge('request_parse', 'scope_resolve')
     workflow.add_edge('scope_resolve', 'clarification')
     workflow.add_edge('clarification', 'dispatch')
@@ -164,11 +186,19 @@ def create_query_graph() -> CompiledStateGraph:
     workflow.add_edge('rrf', 'rerank')
     workflow.add_edge('rerank', 'answer_output')
     workflow.add_edge('answer_output', END)
-    return workflow.compile()
+    return workflow.compile(checkpointer=checkpointer)
 
 
 # 创建全局图实例
 query_app = create_query_graph()
+
+
+@lru_cache(maxsize=1)
+def get_checkpoint_query_app() -> CompiledStateGraph:
+    """服务入口使用持久化检查点；独立节点/图测试无需连接数据库。"""
+    from knowledge.utils.query_checkpoint_util import get_query_checkpointer
+
+    return create_query_graph(checkpointer=get_query_checkpointer())
 
 
 

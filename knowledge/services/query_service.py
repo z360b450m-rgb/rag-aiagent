@@ -11,6 +11,7 @@ from knowledge.utils.task_util import update_task_status, get_task_result, \
     get_task_status, get_done_task_list, get_running_task_list, \
     TASK_STATUS_PROCESSING, TASK_STATUS_COMPLETED, TASK_STATUS_FAILED, set_task_result
 from knowledge.utils.sse_util import create_sse_queue, push_sse_event
+from knowledge.utils.query_checkpoint_util import query_thread_id, query_session_lock
 
 logger = logging.getLogger(__name__)
 load_project_env()
@@ -35,19 +36,29 @@ class QueryService:
                         stats_access_token: str = '', kb_ids=None, entry_request=None):
         """执行 LangGraph 查询流程。"""
         try:
-            from knowledge.processor.query_process.main_graph import query_app
+            from knowledge.processor.query_process.main_graph import get_checkpoint_query_app
 
             default_state = create_default_state(
                 original_query=user_query, session_id=session_id,
                 task_id=task_id, is_stream=is_stream,
                 user_id=user_id, current_question=current_question, search_scope=search_scope,
-                stats_access_token=stats_access_token,
                 kb_ids=kb_ids or [],
                 entry_request=entry_request,
             )
-            query_app.invoke(default_state, config=graph_trace_config(
-                "knowledge-query", task_id, session_id=session_id,
-            ))
+            config = graph_trace_config("knowledge-query", task_id, session_id=session_id)
+            config['configurable'] = {'thread_id': query_thread_id(session_id, user_id)}
+            with query_session_lock(session_id, user_id):
+                query_app = get_checkpoint_query_app()
+                previous = query_app.get_state(config).values
+                if previous:
+                    default_state.update(
+                        checkpoint_loaded=True,
+                        active_context=previous.get('task_context') or {},
+                        pending_request=previous.get('pending_request') or {},
+                        running_summary=previous.get('running_summary') or {},
+                    )
+                query_app.invoke(default_state, config=config,
+                                 context={'stats_access_token': stats_access_token})
         except Exception as e:
             logger.error(f"查询流程执行失败: {e}", exc_info=True)
             set_task_result(task_id, "error", str(e))
@@ -92,4 +103,5 @@ class QueryService:
 
     def clear_history(self, session_id: str, user_id: str = '') -> int:
         from knowledge.utils.mongo_history_util import clear_history
-        return clear_history(session_id, user_id=user_id or None)
+        with query_session_lock(session_id, user_id):
+            return clear_history(session_id, user_id=user_id or None)

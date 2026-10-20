@@ -3,6 +3,7 @@
 import json
 from typing import List, Dict, Any, Tuple
 from knowledge.processor.query_process.base import BaseNode
+from knowledge.processor.query_process.node.history_compress_node import HistoryCompressNode
 from knowledge.processor.query_process.state import QueryGraphState
 from knowledge.prompts.query.query_prompt import ANSWER_PROMPT
 from knowledge.prompts.query.knowledge_learn_prompt import KNOWLEDGE_LEARN_PROMPT
@@ -64,6 +65,10 @@ class AnswerOutputNode(BaseNode):
 
     def _build_prompt(self, state: QueryGraphState) -> str:
         char_budget = self.config.max_context_chars
+        # 为统一历史先留位置，避免检索资料耗尽预算后摘要被整体丢弃。
+        if state.get('history_compressed'):
+            history_str = HistoryCompressNode.format_history(HistoryCompressNode.history_for(state))
+            char_budget = max(0, char_budget - len(history_str))
 
         # 1. 获取问题和商品名
         question = state.get("rewritten_query") or state.get("original_query", "")
@@ -83,9 +88,10 @@ class AnswerOutputNode(BaseNode):
             context_str = rules + ('\n检索说明：' + notices if notices else '') + '\n\n' + context_str
 
         # 3. 格式化历史对话
-        history_str, char_budget = self._format_chat_history(
-            state.get("history") or [], char_budget
-        )
+        if not state.get('history_compressed'):
+            history_str, char_budget = self._format_chat_history(
+                state.get("history") or [], char_budget
+            )
 
         plan = state.get('request_plan') or {}
         if plan.get('action') == 'learn' and plan.get('target') == 'document':

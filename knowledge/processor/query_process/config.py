@@ -18,6 +18,12 @@ class QueryConfig:
         default_factory=lambda: int(os.getenv("MAX_CONTEXT_CHARS", "12000"))
     )
 
+    # ==================== 历史压缩配置 ====================
+    history_max_tokens: int = field(default_factory=lambda: int(os.getenv('HISTORY_MAX_TOKENS', '4000')))
+    history_summary_trigger: int = field(default_factory=lambda: int(os.getenv('HISTORY_SUMMARY_TRIGGER', '3000')))
+    history_summary_tokens: int = field(default_factory=lambda: int(os.getenv('HISTORY_SUMMARY_TOKENS', '600')))
+    history_summary_model: str = field(default_factory=lambda: os.getenv('HISTORY_SUMMARY_MODEL', ''))
+
     # ==================== Rerank 配置 ====================
     rerank_max_top_k: int = field(
         default_factory=lambda: int(os.getenv("RERANK_MAX_TOP_K", "10"))

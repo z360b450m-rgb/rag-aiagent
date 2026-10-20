@@ -29,6 +29,7 @@ class QueryGraphState(TypedDict):
     choice_notebook_ids: list # 用户选择后需要重新校验的错题本ID
     notebook_ids: list # 已校验的错题本ID
     history_loaded: bool # 历史已由入口统一读取
+    checkpoint_loaded: bool # 本轮任务范围与待确认操作已从检查点恢复
     stats_access_token: str # 仅内存转发登录凭证，不写历史
     stats_result: dict # MySQL确定性统计结果
     review_result: dict # 已校验的复习候选、排序依据和选题结果
@@ -49,6 +50,9 @@ class QueryGraphState(TypedDict):
     item_names: List[str] # 商品名称
     rewritten_query: str  #重写答案
     history: list   # 历史对话
+    memory_messages: list # 摘要与近期原文；保留归属元数据供程序筛选
+    running_summary: dict # 摘要和进度，以普通字典进入checkpoint
+    history_compressed: bool # 已统一准备模型上下文
     is_stream: bool # 是否流式输出
     kg_chunks: list # 知识图谱切片
     kg_triples: list # 知识图谱关系
@@ -68,6 +72,7 @@ DEFAULT_STATE: QueryGraphState = {
     "entry_request": None,
     "search_scope": "",
     "history_loaded": False,
+    "checkpoint_loaded": False,
     "request_plan": {},
     "active_context": {},
     "task_context": {},
@@ -98,6 +103,9 @@ DEFAULT_STATE: QueryGraphState = {
     "item_names": [],               # 商品名称
     "rewritten_query": "",          # 重写查询
     "history": [],                  # 历史对话
+    "memory_messages": [],
+    "running_summary": {},
+    "history_compressed": False,
     "is_stream": False,             # 是否流式输出 (默认设为 False)
     "kg_chunks": [],                # 知识图谱切片
     "kg_triples": [],               # 知识图谱关系
