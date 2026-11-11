@@ -1,8 +1,25 @@
-# Shopkeeper Brain
+# 错题本智能学习助手
 
-基于 LangGraph 的商品知识库问答项目，支持文档导入、向量检索、知识图谱检索、联网搜索和流式回答。
+基于 FastAPI 和 LangGraph 的学习 Agent，面向学生的错题整理和复习场景。它对接错题本业务后端，支持错题检索、题目讲解、学习统计、复习规划和 AI 判卷，也可以基于导入的教学资料回答知识点问题。
 
-本项目参考 [2019hzk/shopkeeper_brain](https://github.com/2019hzk/shopkeeper_brain)，保留本地目录结构和代码备注，并补充查询 API、历史记录及回归测试。详细对照见 [docs/upstream_comparison.md](docs/upstream_comparison.md)。
+## 核心功能
+
+- **错题入库与检索**　将题干、解题结构和参考方法等编码为独立检索视图，在用户和错题本范围内结合 BGE-M3 稠密／稀疏向量与 Neo4j 关系候选，按题目融合排序。SQLite 发布清单控制索引版本的可见性。
+- **题目讲解与知识点学习**　结合当前题目、作答和会话上下文生成讲解，支持查找关联题和检索教学资料。
+- **学习统计与复习规划**　从业务后端读取学习记录，按复习风险、教学重要性和时间预算安排复习。
+- **AI 判卷**　分别判断答案正误和解题理由是否成立，并校验引用的作答与参考材料原文。缺少关键理由时提示补充，证据不足时保留待核对状态。
+
+## Agent 工作流
+
+查询服务先从 MongoDB 恢复会话检查点和滚动摘要，再解析本轮请求、校验数据范围，由 LangGraph 路由到对话、检索、统计或复习分支。复习过程中可以按上一轮的题目序号继续追问。FastAPI 通过 SSE 返回处理进度和回答。
+
+- [查询分支与会话管理](docs/query_branches.md)
+- [错题语义索引](docs/wrong_entry_semantic_index.md)
+- [复习计划](docs/review_planning.md)与 [AI 判卷](docs/review_grading.md)
+
+智能检索模块参考 [2019hzk/shopkeeper_brain](https://github.com/2019hzk/shopkeeper_brain)，并围绕错题本业务扩展查询 API、语义索引、复习流程、会话记忆及回归测试。具体差异见 [上游对照记录](docs/upstream_comparison.md)。
+
+项目展示名称统一为“错题本智能学习助手”。现有代码目录、接口路径和 `MONGO_DB_NAME=shopkeeper_brain` 等存储配置沿用已有标识，使用现有环境时无需因名称调整迁移数据。
 
 ## 本地配置
 
@@ -45,7 +62,7 @@ Remove-Item Env:LANGSMITH_TRACING
 .\knowledge\.venv\Scripts\python.exe -m uvicorn knowledge.api.query_router:create_app --factory --host 127.0.0.1 --port 8001 --reload
 ```
 
-打开 [聊天页面](http://127.0.0.1:8001/chat.html)。接口与历史配置见 [docs/query_service.md](docs/query_service.md)。
+打开 [查询接口文档](http://127.0.0.1:8001/docs)。错题本交互由配套业务前端调用这些接口；仓库保留了 `/chat.html` 路由，但当前未提供对应的聊天静态文件。接口与历史配置见 [docs/query_service.md](docs/query_service.md)。
 
 ## 启动导入服务
 
